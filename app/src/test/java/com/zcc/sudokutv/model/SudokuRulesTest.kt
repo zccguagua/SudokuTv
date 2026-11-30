@@ -58,4 +58,22 @@ class SudokuRulesTest {
         changed[0] = 6
         assertFalse(puzzle.isValidCompletion(changed))
     }
+
+    @Test
+    fun candidateMaskOnEmptyBoardAllowsEveryNumber() {
+        assertEquals(0x1FF, SudokuRules.candidateMask(IntArray(CELL_COUNT), 0))
+    }
+
+    @Test
+    fun candidateMaskKeepsOnlyTheMissingValue() {
+        val partial = solved.copyOf()
+        partial[0] = 0
+        // Cell 0 sits in a full row, column and block, so only its own value (5) is still legal.
+        assertEquals(1 shl 4, SudokuRules.candidateMask(partial, 0))
+    }
+
+    @Test
+    fun candidateMaskOfFilledCellIsZero() {
+        assertEquals(0, SudokuRules.candidateMask(solved, 0))
+    }
 }

@@ -26,6 +26,31 @@ object SudokuRules {
         return true
     }
 
+    /**
+     * Bit mask of the numbers still legal in [index]: bit `n - 1` is set when `n` does not already
+     * appear in the cell's row, column or block. Filled cells and out-of-range input return 0.
+     */
+    fun candidateMask(values: IntArray, index: Int): Int {
+        if (values.size != CELL_COUNT || index !in 0 until CELL_COUNT || values[index] != 0) return 0
+        val row = index / SIDE
+        val column = index % SIDE
+        var used = 0
+        for (i in 0 until SIDE) {
+            used = used or bit(values[row * SIDE + i])
+            used = used or bit(values[i * SIDE + column])
+        }
+        val blockRow = row / BLOCK_ROWS * BLOCK_ROWS
+        val blockColumn = column / BLOCK_COLUMNS * BLOCK_COLUMNS
+        for (r in blockRow until blockRow + BLOCK_ROWS) {
+            for (c in blockColumn until blockColumn + BLOCK_COLUMNS) {
+                used = used or bit(values[r * SIDE + c])
+            }
+        }
+        return ((1 shl SIDE) - 1) and used.inv()
+    }
+
+    private fun bit(value: Int): Int = if (value in 1..SIDE) 1 shl (value - 1) else 0
+
     /** Returns every cell that duplicates a value in its row, column or block. */
     fun conflictingCells(values: IntArray): Set<Int> {
         if (values.size != CELL_COUNT) return values.indices.toSet()

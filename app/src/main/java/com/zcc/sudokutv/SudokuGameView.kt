@@ -26,7 +26,7 @@ import kotlin.math.min
 
 private enum class Page { HOME, LEVEL_SELECT, GAME, REWARD, SCORES }
 private enum class PickerMode { VALUE, CANDIDATES }
-private enum class SideFocus { NONE, CLEAR_ALL, NEXT }
+private enum class SideFocus { NONE, CLEAR_ALL, NEXT, CANDIDATES }
 
 private data class PickerLayout(
     val key: Float,
@@ -51,6 +51,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private val muted = Color.rgb(157, 176, 188)
     private val coral = Color.rgb(255, 139, 123)
     private val gold = Color.rgb(255, 208, 106)
+    private val candidateHighlight = Color.rgb(178, 210, 203)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val scores = ScoreRepository(context)
     private val progress = ProgressRepository(context)
@@ -73,6 +74,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private var puzzle: Puzzle? = null
     private var entries = IntArray(0)
     private var candidateMasks = IntArray(0)
+    private var showCandidates = false
     private var selectedCell = 0
     private var incorrectCells = emptySet<Int>()
     private var statusMessage: String? = null
@@ -538,6 +540,18 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         beginGame(next)
     }
 
+    /** Cycles the right-side button focus: 清除填写 → 下一题 → 候选数 → 清除填写… */
+    private fun cycleSideFocus(forward: Boolean): SideFocus {
+        val order = listOf(SideFocus.CLEAR_ALL, SideFocus.NEXT, SideFocus.CANDIDATES)
+        val index = order.indexOf(sideFocus).coerceAtLeast(0)
+        val step = if (forward) 1 else order.size - 1
+        return order[(index + step) % order.size]
+    }
+
+    private fun toggleCandidates() {
+        showCandidates = !showCandidates
+    }
+
     private fun currentElapsedMillis(): Long = accumulatedMillis +
         if (startedAt >= 0L) (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L) else 0L
 
@@ -562,14 +576,17 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
         if (sideFocus != SideFocus.NONE) {
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
-                    sideFocus = if (sideFocus == SideFocus.CLEAR_ALL) SideFocus.NEXT else SideFocus.CLEAR_ALL
+                KeyEvent.KEYCODE_DPAD_UP -> sideFocus = cycleSideFocus(forward = false)
+                KeyEvent.KEYCODE_DPAD_DOWN -> sideFocus = cycleSideFocus(forward = true)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (sideFocus == SideFocus.CLEAR_ALL) {
-                        confirmClearOpen = true
-                        confirmClearSelected = false
-                    } else {
-                        nextPuzzle()
+                    when (sideFocus) {
+                        SideFocus.CLEAR_ALL -> {
+                            confirmClearOpen = true
+                            confirmClearSelected = false
+                        }
+                        SideFocus.NEXT -> nextPuzzle()
+                        SideFocus.CANDIDATES -> toggleCandidates()
+                        SideFocus.NONE -> Unit
                     }
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BACK -> sideFocus = SideFocus.NONE
@@ -624,6 +641,11 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
         if (nextPuzzleRect.contains(x, y)) {
             nextPuzzle()
+            return true
+        }
+        if (candidateToggleRect.contains(x, y)) {
+            sideFocus = SideFocus.CANDIDATES
+            toggleCandidates()
             return true
         }
         val cellIndex = boardCellAt(x, y) ?: return false
@@ -1081,6 +1103,8 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     top + row * cell + cell * .72f, cell * .66f, color, true)
             }
         }
+        // A filled selection highlights matching candidates in every empty cell, refreshed each frame.
+        val highlightValue = entries[selectedCell]
         candidateMasks.forEachIndexed { index, mask ->
             if (entries[index] == 0 && mask != 0) {
                 val row = index / SIDE
@@ -1092,14 +1116,26 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     if (mask and (1 shl numberIndex) != 0 && slot < 4) {
                         val xFactor = if (slot % 2 == 0) .23f else .77f
                         val yFactor = if (slot < 2) .32f else .86f
-                        textCenter(
-                            canvas, (numberIndex + 1).toString(),
+                        val value = numberIndex + 1
+                        drawCandidateDigit(
+                            canvas, value,
                             cellLeft + cell * xFactor, cellTop + cell * yFactor,
                             min(cell * .28f, 34f),
-                            if (index == selectedCell) ink else Color.rgb(19, 121, 119), true,
+                            if (index == selectedCell) ink else Color.rgb(19, 121, 119),
+                            value == highlightValue, true,
                         )
                         slot++
                     }
+                }
+            }
+        }
+        if (showCandidates) {
+            // Auto candidates only fill cells without manual pencil marks, so the two can coexist.
+            entries.indices.forEach { index ->
+                if (entries[index] == 0 && candidateMasks[index] == 0) {
+                    drawAutoCandidates(
+                        canvas, index, SudokuRules.candidateMask(entries, index), left, top, cell, highlightValue,
+                    )
                 }
             }
         }
@@ -1115,21 +1151,62 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             sideFocus == SideFocus.CLEAR_ALL, false)
         actionButton(canvas, 1495f, 400f, 1824f, 520f, "下一题",
             sideFocus == SideFocus.NEXT, false)
-        text(canvas, "遥控器：最右列按右进入按钮", 1165f, 580f, 23f, muted)
+        actionButton(canvas, 1165f, 540f, 1824f, 624f,
+            if (showCandidates) "候选数显示：开" else "候选数显示：关",
+            sideFocus == SideFocus.CANDIDATES, showCandidates)
+        text(canvas, "遥控器：最右列按右进入按钮", 1165f, 668f, 23f, muted)
 
         val filled = entries.count { it != 0 }
-        text(canvas, "完成度  $filled / ${entries.size}", 1165f, 640f, 27f, cream)
-        rounded(canvas, 1165f, 660f, 1824f, 676f, 8f, panelLight)
-        rounded(canvas, 1165f, 660f, 1165f + 659f * filled / entries.size, 676f, 8f, mint)
+        text(canvas, "完成度  $filled / ${entries.size}", 1165f, 720f, 27f, cream)
+        rounded(canvas, 1165f, 740f, 1824f, 756f, 8f, panelLight)
+        rounded(canvas, 1165f, 740f, 1165f + 659f * filled / entries.size, 756f, 8f, mint)
 
-        text(canvas, "遥控器操作", 1165f, 740f, 32f, cream, true)
-        text(canvas, "方向键移动 · 确定键填数", 1165f, 782f, 25f, muted)
-        text(canvas, "菜单键为空格添加预选数字", 1165f, 822f, 25f, muted)
-        statusMessage?.let { text(canvas, it, 1165f, 890f, 27f, coral, true) }
-        text(canvas, "返回首页自动保存进度", 1165f, 970f, 25f, muted)
+        text(canvas, "遥控器操作", 1165f, 814f, 32f, cream, true)
+        text(canvas, "方向键移动 · 确定键填数", 1165f, 856f, 25f, muted)
+        text(canvas, "菜单键为空格添加预选数字", 1165f, 896f, 25f, muted)
+        statusMessage?.let { text(canvas, it, 1165f, 950f, 27f, coral, true) }
+        text(canvas, "返回首页自动保存进度", 1165f, 1010f, 25f, muted)
 
         if (pickerOpen) drawPicker(canvas)
         if (confirmClearOpen) drawConfirmClearDialog(canvas)
+    }
+
+    /** Draws the computed candidates of one empty cell as a muted 3×3 mini grid. */
+    private fun drawAutoCandidates(
+        canvas: Canvas, index: Int, mask: Int, left: Float, top: Float, cell: Float,
+        highlightValue: Int,
+    ) {
+        if (mask == 0) return
+        val cellLeft = left + (index % SIDE) * cell
+        val cellTop = top + (index / SIDE) * cell
+        val color = if (index == selectedCell) ink else Color.rgb(19, 121, 119)
+        val size = min(cell * .22f, 24f)
+        repeat(SIDE) { numberIndex ->
+            if (mask and (1 shl numberIndex) != 0) {
+                val value = numberIndex + 1
+                val xFactor = .2f + (numberIndex % 3) * .3f
+                val yFactor = .32f + (numberIndex / 3) * .28f
+                drawCandidateDigit(canvas, value, cellLeft + cell * xFactor, cellTop + cell * yFactor,
+                    size, color, value == highlightValue, false)
+            }
+        }
+    }
+
+    /** Draws one candidate digit, placing a dark badge behind it when it matches the selected value. */
+    private fun drawCandidateDigit(
+        canvas: Canvas, value: Int, x: Float, baseline: Float, size: Float,
+        color: Int, highlighted: Boolean, bold: Boolean,
+    ) {
+        if (highlighted) {
+            val halfWidth = size * .52f
+            val halfHeight = size * .5f
+            val centerY = baseline - size * .36f
+            rounded(canvas, x - halfWidth, centerY - halfHeight, x + halfWidth, centerY + halfHeight,
+                size * .22f, candidateHighlight)
+            textCenter(canvas, value.toString(), x, baseline, size, ink, bold)
+        } else {
+            textCenter(canvas, value.toString(), x, baseline, size, color, bold)
+        }
     }
 
     private fun drawPicker(canvas: Canvas) {
@@ -1229,6 +1306,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     private val clearAllRect: RectF get() = RectF(1165f, 400f, 1480f, 520f)
     private val nextPuzzleRect: RectF get() = RectF(1495f, 400f, 1824f, 520f)
+    private val candidateToggleRect: RectF get() = RectF(1165f, 540f, 1824f, 624f)
     private val confirmClearCancelRect: RectF get() = RectF(485f, 588f, 904f, 710f)
     private val confirmClearConfirmRect: RectF get() = RectF(936f, 588f, 1435f, 710f)
 
