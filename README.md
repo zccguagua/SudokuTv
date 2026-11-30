@@ -97,17 +97,9 @@
 app/build/outputs/apk/release/app-release.apk
 ```
 
-## 安装到电视
-
-```bash
-adb connect <电视IP>:5555
-adb -s <电视IP>:5555 install -r app/build/outputs/apk/release/app-release.apk
-adb -s <电视IP>:5555 shell cmd package compile -m speed -f com.zcc.sudokutv
-```
-
 覆盖安装即可，不要卸载或清数据，否则会丢失成绩与未完成进度。
 
 ## 数据来源与许可
 
 - 题库：[Sudoku Exchange Puzzle Bank](https://github.com/grantm/sudoku-exchange-puzzle-bank)，公有领域，见 `NOTICE.md`
-- 应用代码：沿用 `sudoku-assistant-tv` 的九宫做题交互与视觉风格
+- 应用代码：沿用 [sudoku-assistant-tv](https://github.com/kangjinshan/sudoku-assistant-tv) 的九宫做题交互与视觉风格
