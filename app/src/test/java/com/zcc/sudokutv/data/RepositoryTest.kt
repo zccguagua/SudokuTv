@@ -54,6 +54,7 @@ class RepositoryTest {
         puzzleId = id,
         entries = IntArray(CELL_COUNT),
         candidateMasks = IntArray(CELL_COUNT),
+        excludedMasks = IntArray(CELL_COUNT),
         selectedCell = 0,
         elapsedMillis = 1_000L,
     )

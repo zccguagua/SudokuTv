@@ -8,7 +8,7 @@
   `minSdk 19`（Android 4.4），主题按 `values`（Holo）/ `values-v21`（Material）/ `values-v31` 分段。
 - 刻意不使用 Compose：目标电视上原生 View 的首键响应更稳定。
 - 只有一个 Activity（`MainActivity`），所有页面由 `SudokuGameView` 自绘并共用一套 1920×1080 设计坐标。
-- 不联网、不登录、无广告、无音频；成绩与进度只存本地。
+- 不联网、不登录、无广告；音效只用内置本地资源，成绩与进度只存本地。
 
 ## 2. 目录导航
 
@@ -17,9 +17,10 @@
 | `app/src/main/java/com/zcc/sudokutv/MainActivity.kt` | 承载视图、转发按键、暂停/恢复 |
 | `app/src/main/java/com/zcc/sudokutv/SudokuGameView.kt` | 页面状态机（首页/关卡选择/做题/结算/排行榜）、绘制、触摸与遥控器 |
 | `app/src/main/java/com/zcc/sudokutv/input/GamepadInput.kt` | 手柄按键/摇杆 → 现有键码（AB 确定、XY 菜单、方向键） |
+| `app/src/main/java/com/zcc/sudokutv/audio/SoundEffects.kt` | 内置音效（填数、关卡输入、完成胜利），`SoundPool`/`MediaPlayer` 容错加载 |
 | `app/src/main/java/com/zcc/sudokutv/model/Puzzle.kt` | `Difficulty`、`Puzzle`、棋盘常量（9×9，3×3 宫） |
 | `app/src/main/java/com/zcc/sudokutv/model/SudokuRules.kt` | 完整盘面校验与冲突格定位 |
-| `app/src/main/java/com/zcc/sudokutv/model/GameProgress.kt` | 单局存档编解码（v1） |
+| `app/src/main/java/com/zcc/sudokutv/model/GameProgress.kt` | 单局存档编解码（v2，兼容 v1） |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleCodec.kt` | 42 字节题库记录解码 |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleBank.kt` | `AssetManager.openFd` 随机读取题库 |
 | `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩 |
@@ -43,8 +44,11 @@
 - **清除填写**：右侧按钮 → `clearAllEntries`（恢复题面、清空预选与错误，保留计时与焦点）。
 - **候选数显示**：右侧开关 → `toggleCandidates`，开启后每帧按当前填写实时计算并绘制空格候选数
   （行/列/宫排除）；已有手工预选的格子保持原样，自动候选数只补没有手工预选的空格。
+  在自动候选模式下编辑某格候选时，取消勾选记为该格的「排除」，其余候选继续实时刷新，被排除的数字不再出现。
 - **候选数高亮**：焦点落在已填数字（含题面数字）上时，所有空格候选中等于该数字的小数字加深色底；
   切换焦点后按当前数字实时刷新。
+- **音效**：游戏内确认填入数字播放 `raw/double_click`；关卡选择输入题号播放 `raw/mouse_click_1`；
+  正确完成一局播放 `raw/victory_winning`。
 - **下一题**：右侧按钮或结算页 → `nextPuzzle`（同难度、排除当前题、计时归零、覆盖该难度槽位）。
 - **结算**：`finishGame` → 清除该难度存档 → `ScoreRepository.record` → `Page.REWARD`。
 - **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次。
@@ -63,7 +67,7 @@
   三个按钮、确定执行，左方向键回棋盘；其余按键保持与 `sudoku-assistant-tv` 的九宫一致。
 - 校验时机：只在最后一个空格填满后校验，不做逐格即时判错；题库保证唯一解，因此不需要保存答案。
 - 计时：`SystemClock.elapsedRealtime()`，离开游戏时累计毫秒并暂停，恢复后接续。
-- 存档：**每个难度一个槽位**，只存题号、填写、预选、焦点、累计毫秒；恢复时重新读题面并校验题面格一致。
+- 存档：**每个难度一个槽位**，只存题号、填写、手工预选、自动候选排除、焦点、累计毫秒；恢复时重新读题面并校验题面格一致。
 - 题库格式：每记录 42 字节 = 81 格 × 4bit + 1 字节评分（评分 × 10）。记录下标 = 题号 − 1；
   题号是单个难度文件内的行号。
 - 题库资产必须 `noCompress`，否则 `AssetManager.openFd` 无法随机定位；读取时一次只读 42 字节。
@@ -72,7 +76,7 @@
   不能抽样）。若要补回高分题，只能追加到文件末尾。
 - 题库资产必须随仓库提交，缺失时 `verifyPuzzleBank` 会在构建前报错。
 - 发布使用 Release APK + 覆盖安装；不要卸载或清数据。
-- 运行时不得新增网络、账号、广告、音频依赖。
+- 运行时不得新增网络、账号、广告或外部音频依赖；音效仅使用 `res/raw` 内置资源。
 
 ## 5. 构建与验证
 
@@ -81,7 +85,7 @@
 ```
 
 真机/模拟器建议检查：启动首键响应、棋盘四向移动、面板填数与清除、预选四角、
-右侧三个按钮（含候选数开关实时刷新）、关卡选择输入合法/非法题号、填满自动校验、返回首页后再继续。
+右侧三个按钮（含候选数开关实时刷新）、关卡选择输入合法/非法题号、填满自动校验、音效、返回首页后再继续。
 
 ## 6. 维护规则
 

@@ -24,10 +24,14 @@
 - [x] **阶段 6 清除填写 + 下一题**：右侧按钮区，从棋盘最右列按右进入；清除不改题面与计时，下一题重置计时。
 - [x] **候选数显示开关（增强）**：右侧新增「候选数显示」开关；开启后对没有手工预选的空格按行列宫实时计算并刷新
       候选数（`SudokuRules.candidateMask`），已有手工预选的格子保持不变；另在焦点落到已填数字上时高亮各处候选中
-      同数字的小数字。遥控器上/下可在三个按钮间循环。
+      同数字的小数字。操控器上/下可在三个按钮间循环。
+- [x] **候选数排除（增强）**：自动候选模式下可逐格划掉候选，排除掩码随后续填写继续生效（其余候选仍实时刷新）；
+      存档升到 v2（新增 `excludedMasks`，兼容读取 v1）。
 - [x] **阶段 7 排行榜与结算**：按难度保留最快 10 次；结算页含查看成绩/下一题/返回首页。
 - [x] **手柄支持（补充）**：`input/GamepadInput` 把 A/B → 确定、X/Y → 菜单、十字键/左摇杆 → 方向键；
       含按键重复与双键码去重；新增 10 个单测。
+- [x] **音效（增强）**：`audio/SoundEffects` 用 `SoundPool`/`MediaPlayer` 播放内置 `res/raw` 音效（容错加载）；
+      填入确定数字播 `double_click`、关卡输入题号播 `mouse_click_1`、正确完成播 `victory_winning`。
 - [~] **阶段 8 收尾与发布**：README/AGENTS/NOTICE 已补，`testDebugUnitTest + lintRelease + assembleRelease` 已通过；
       待电视真机验收（启动、DPAD、清除/下一题、关卡编号、崩溃日志）。
 
@@ -36,8 +40,8 @@
 | 检查 | 结果 |
 |---|---|
 | 题库规模 | 每难度保留源题库前 20000 题（easy/medium/hard/diabolical 各 20000）；`diabolical#12070` 题面与评分 9.2 回读一致，`#20000` 为末条 |
-| 单元测试 | 34 个用例全部通过（规则、记录解码、存档编解码、成绩/槽位、题库回读、手柄映射） |
-| Release 构建 | `lintRelease` 与 `assembleRelease` 通过（`versionName 0.4.0` / `versionCode 4`，`minSdk 19`） |
+| 单元测试 | 37 个用例全部通过（规则、记录解码、存档编解码含 v1/v2、成绩/槽位、题库回读、手柄映射） |
+| Release 构建 | `lintRelease` 与 `assembleRelease` 通过（`versionName 0.5.0` / `versionCode 5`，`minSdk 19`） |
 | 题库打包 | 4 个 `.bin` 共 3,360,000 字节，均以 stored（未压缩）方式打包，满足 `openFd` 随机读 |
 | 界面冒烟 | 模拟器 1920×1080 下首页与做题页像素采样符合设计（卡片选中态、棋盘、完成度条） |
 
@@ -427,7 +431,7 @@ private fun confirmLevelInput() {
 | `BankAssetTest` | 4 个难度均为 20000 题、840,000 字节；`diabolical#12070`（9.2）与 `#20000` 题面/评分固定；抽样 200 条题面合法 |
 | `PuzzleCodecTest` | 解码 42 字节：81 格取值 0..9、评分还原（83→8.3） |
 | `SudokuRulesTest` | 合法完整盘判对；题面被改动判错；行列宫重复能定位冲突格 |
-| `GameProgressTest` | 编码/解码往返；难度或 id 失效时返回 null；`entries` 中题面格被篡改时拒绝 |
+| `GameProgressTest` | 编码/解码往返（v2 含排除掩码）；v1 旧存档兼容；难度或 id 失效、题面格被篡改时返回 null |
 | `ScoreRepositoryTest` | 只留 10 条、升序、跨难度隔离 |
 
 （Robolectric 用于需要 `Context`/`AssetManager` 的用例，沿用源项目依赖版本。）
@@ -443,6 +447,7 @@ private fun confirmLevelInput() {
 - [ ] 清除填写：只清玩家填写与预选，题面不变，计时不中断。
 - [ ] 下一题：题号变化、计时归零、进度覆盖。
 - [ ] 关卡选择输入合法/非法题号的表现。
+- [ ] 音效：游戏填数、关卡输入题号、正确完成一局的音效正常且不卡顿。
 - [ ] 触摸：点格、长按预选、点右侧三个按钮（清除 / 下一题 / 候选数开关）、面板外点按关闭。
 
 ---

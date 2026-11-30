@@ -11,6 +11,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import com.zcc.sudokutv.audio.SoundEffects
 import com.zcc.sudokutv.data.ProgressRepository
 import com.zcc.sudokutv.data.PuzzleBank
 import com.zcc.sudokutv.data.ScoreRepository
@@ -56,6 +57,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private val scores = ScoreRepository(context)
     private val progress = ProgressRepository(context)
     private val bank = PuzzleBank(context)
+    private val sounds = SoundEffects(context)
 
     private var page = Page.HOME
     private var homeFocus = 0
@@ -74,6 +76,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private var puzzle: Puzzle? = null
     private var entries = IntArray(0)
     private var candidateMasks = IntArray(0)
+    private var excludedMasks = IntArray(0)
     private var showCandidates = false
     private var selectedCell = 0
     private var incorrectCells = emptySet<Int>()
@@ -89,6 +92,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private var pickerMode = PickerMode.VALUE
     private var pickerDraftMask = 0
     private var pickerLimitReached = false
+    private var pickerExclusionMode = false
 
     private var startedAt = -1L
     private var accumulatedMillis = 0L
@@ -136,6 +140,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     override fun onDetachedFromWindow() {
         removeCallbacks(ticker)
+        sounds.release()
         super.onDetachedFromWindow()
     }
 
@@ -182,7 +187,10 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         if (page != Page.GAME) return
         val current = puzzle ?: return
         progress.save(
-            GameProgress(current.difficulty, current.id, entries, candidateMasks, selectedCell, currentElapsedMillis())
+            GameProgress(
+                current.difficulty, current.id, entries, candidateMasks, excludedMasks,
+                selectedCell, currentElapsedMillis(),
+            )
         )
     }
 
@@ -418,6 +426,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         if (levelInput.length >= levelMaxDigits()) return
         levelInput.append(digit)
         levelMessage = null
+        sounds.playClick()
     }
 
     private fun confirmLevelInput() {
@@ -486,6 +495,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         puzzle = selected
         entries = saved.entries.copyOf()
         candidateMasks = saved.candidateMasks.copyOf()
+        excludedMasks = saved.excludedMasks.copyOf()
         selectedCell = saved.selectedCell
         incorrectCells = emptySet()
         statusMessage = null
@@ -501,6 +511,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private fun isConsistent(saved: GameProgress, selected: Puzzle): Boolean =
         saved.entries.size == CELL_COUNT &&
             saved.candidateMasks.size == CELL_COUNT &&
+            saved.excludedMasks.size == CELL_COUNT &&
             saved.selectedCell in 0 until CELL_COUNT &&
             saved.entries.indices.all { !selected.isGiven(it) || saved.entries[it] == selected.givens[it] }
 
@@ -509,6 +520,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         difficulty = selected.difficulty
         entries = selected.givens.copyOf()
         candidateMasks = IntArray(CELL_COUNT)
+        excludedMasks = IntArray(CELL_COUNT)
         selectedCell = selected.givens.indexOfFirst { it == 0 }.coerceAtLeast(0)
         incorrectCells = emptySet()
         statusMessage = null
@@ -526,6 +538,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         val current = puzzle ?: return
         entries = current.givens.copyOf()
         candidateMasks = IntArray(CELL_COUNT)
+        excludedMasks = IntArray(CELL_COUNT)
         incorrectCells = emptySet()
         pickerOpen = false
         confirmClearOpen = false
@@ -660,8 +673,10 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         if (current.isGiven(selectedCell)) return
         entries[selectedCell] = value
         candidateMasks[selectedCell] = 0
+        excludedMasks[selectedCell] = 0
         incorrectCells = emptySet()
         statusMessage = null
+        if (value != 0) sounds.playDigit()
         if (entries.all { it != 0 }) {
             if (current.isValidCompletion(entries)) {
                 finishGame(current)
@@ -676,6 +691,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private fun finishGame(current: Puzzle) {
         elapsedSeconds = currentElapsedMillis() / 1000L
         startedAt = -1L
+        sounds.playVictory()
         progress.clear(current.difficulty)
         newRecord = scores.record(current.difficulty, elapsedSeconds)
         rewardFocus = 1
@@ -686,6 +702,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     private fun openValuePicker() {
         pickerMode = PickerMode.VALUE
+        pickerExclusionMode = false
         pickerClearFocused = false
         pickerSelection = 4
         pickerDraftMask = 0
@@ -696,7 +713,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private fun openCandidatePicker() {
         pickerMode = PickerMode.CANDIDATES
         pickerClearFocused = false
-        pickerDraftMask = candidateMasks[selectedCell]
+        pickerExclusionMode = showCandidates && candidateMasks[selectedCell] == 0
+        pickerDraftMask = if (pickerExclusionMode) {
+            SudokuRules.candidateMask(entries, selectedCell) and excludedMasks[selectedCell].inv()
+        } else {
+            candidateMasks[selectedCell]
+        }
         pickerSelection = (0 until SIDE).firstOrNull { pickerDraftMask and (1 shl it) != 0 } ?: 4
         pickerLimitReached = false
         pickerOpen = true
@@ -704,6 +726,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     private fun togglePickerCandidate() {
         val bit = 1 shl pickerSelection
+        if (pickerExclusionMode) {
+            // Only numbers the board still allows can be toggled; crossing one out hides it.
+            if (SudokuRules.candidateMask(entries, selectedCell) and bit == 0) return
+            pickerDraftMask = pickerDraftMask xor bit
+            pickerLimitReached = false
+            return
+        }
         if (pickerDraftMask and bit != 0) {
             pickerDraftMask = pickerDraftMask and bit.inv()
             pickerLimitReached = false
@@ -712,6 +741,19 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             pickerLimitReached = false
         } else {
             pickerLimitReached = true
+        }
+    }
+
+    /** Commits the picker draft as either manual pencil marks or exclusions from the auto set. */
+    private fun applyCandidateDraft() {
+        if (pickerExclusionMode) {
+            val auto = SudokuRules.candidateMask(entries, selectedCell)
+            val kept = excludedMasks[selectedCell] and auto.inv()
+            excludedMasks[selectedCell] = kept or (auto and pickerDraftMask.inv())
+            candidateMasks[selectedCell] = 0
+        } else {
+            candidateMasks[selectedCell] = pickerDraftMask
+            excludedMasks[selectedCell] = 0
         }
     }
 
@@ -748,7 +790,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 if (pickerMode == PickerMode.VALUE) {
                     enterValue(if (pickerClearFocused) 0 else pickerSelection + 1)
                 } else {
-                    candidateMasks[selectedCell] = pickerDraftMask
+                    applyCandidateDraft()
                 }
             }
             KeyEvent.KEYCODE_MENU -> if (pickerMode == PickerMode.CANDIDATES) togglePickerCandidate()
@@ -790,7 +832,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     return true
                 }
                 contains(x, y, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f) -> {
-                    candidateMasks[selectedCell] = pickerDraftMask
+                    applyCandidateDraft()
                     pickerOpen = false
                     pickerLimitReached = false
                     return true
@@ -930,6 +972,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         puzzle = null
         entries = IntArray(0)
         candidateMasks = IntArray(0)
+        excludedMasks = IntArray(0)
         pickerOpen = false
         sideFocus = SideFocus.NONE
         exitOpen = false
@@ -1133,9 +1176,8 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             // Auto candidates only fill cells without manual pencil marks, so the two can coexist.
             entries.indices.forEach { index ->
                 if (entries[index] == 0 && candidateMasks[index] == 0) {
-                    drawAutoCandidates(
-                        canvas, index, SudokuRules.candidateMask(entries, index), left, top, cell, highlightValue,
-                    )
+                    val mask = SudokuRules.candidateMask(entries, index) and excludedMasks[index].inv()
+                    drawAutoCandidates(canvas, index, mask, left, top, cell, highlightValue)
                 }
             }
         }
@@ -1215,8 +1257,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         val layout = pickerLayout()
         rounded(canvas, layout.left, layout.top, layout.right, layout.bottom, 28f, panel)
         strokeRound(canvas, layout.left, layout.top, layout.right, layout.bottom, 28f, panelLight, 3f)
-        textCenter(canvas, if (pickerMode == PickerMode.VALUE) "选择数字" else "预选数字",
-            (layout.left + layout.right) / 2f, layout.top + 76f, 38f, cream, true)
+        textCenter(canvas, when {
+            pickerMode == PickerMode.VALUE -> "选择数字"
+            pickerExclusionMode -> "编辑候选数"
+            else -> "预选数字"
+        }, (layout.left + layout.right) / 2f, layout.top + 76f, 38f, cream, true)
+        val autoMask = if (pickerExclusionMode) SudokuRules.candidateMask(entries, selectedCell) else (1 shl SIDE) - 1
         repeat(9) { index ->
             val column = index % 3
             val row = index / 3
@@ -1224,6 +1270,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             val y = layout.gridTop + row * (layout.key + layout.gap)
             val focused = !pickerClearFocused && index == pickerSelection
             val chosen = pickerMode == PickerMode.CANDIDATES && pickerDraftMask and (1 shl index) != 0
+            val unavailable = pickerExclusionMode && autoMask and (1 shl index) == 0
             rounded(canvas, x, y, x + layout.key, y + layout.key, 18f, when {
                 focused -> mint
                 chosen -> Color.rgb(31, 74, 84)
@@ -1235,6 +1282,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 else -> panelLight
             }, if (focused) 5f else if (chosen) 4f else 2f)
             textCenter(canvas, "${index + 1}", x + layout.key / 2f, y + layout.key * .7f, 58f, when {
+                unavailable -> muted
                 focused -> ink
                 chosen -> gold
                 else -> cream
@@ -1248,8 +1296,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             val buttonTop = layout.bottom - 92f
             val middle = (layout.left + layout.right) / 2f
             actionButton(canvas, layout.left + 34f, buttonTop, middle - 8f, layout.bottom - 24f, "取消", false, false)
-            actionButton(canvas, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f, "保存预选", false, true)
-            val footer = if (pickerLimitReached) "每格最多预选 4 个数字" else "点按数字切换 · 遥控器菜单键切换"
+            actionButton(canvas, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f,
+                if (pickerExclusionMode) "保存候选" else "保存预选", false, true)
+            val footer = when {
+                pickerExclusionMode -> "点按数字划掉候选 · 菜单键切换"
+                pickerLimitReached -> "每格最多预选 4 个数字"
+                else -> "点按数字切换 · 遥控器菜单键切换"
+            }
             textCenter(canvas, footer, (layout.left + layout.right) / 2f, layout.bottom - 112f, 22f,
                 if (pickerLimitReached) coral else muted)
         } else {
