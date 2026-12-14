@@ -23,12 +23,21 @@ import com.zcc.sudokutv.model.GameProgress
 import com.zcc.sudokutv.model.Puzzle
 import com.zcc.sudokutv.model.SIDE
 import com.zcc.sudokutv.model.SudokuRules
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 
+// 页面状态机：所有界面都由本 View 自绘，page 决定当前显示哪一页
 private enum class Page { HOME, LEVEL_SELECT, GAME, REWARD, SCORES }
+
+// 数字选择面板的两种模式：直接填数字 / 编辑候选数（预选）
 private enum class PickerMode { VALUE, CANDIDATES }
+
+// 右侧按钮区的焦点：清除填写 / 下一题 / 候选数开关
 private enum class SideFocus { NONE, CLEAR_ALL, NEXT, CANDIDATES }
 
+// 数字 / 候选数选择面板的布局尺寸（两种模式复用同一套 3×3 网格）
 private data class PickerLayout(
     val key: Float,
     val gap: Float,
@@ -43,7 +52,12 @@ private data class PickerLayout(
         get() = RectF(left + 34f, bottom - 92f, right - 34f, bottom - 24f)
 }
 
+/**
+ * 数独主界面：用一个自绘 View 承载全部页面（首页 / 关卡选择 / 做题 / 结算 / 成绩榜）。
+ * 所有图形按 1920×1080 设计坐标绘制后等比居中缩放，按键与触摸都先换算到设计坐标再分发。
+ */
 class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(context) {
+    // 主题色板
     private val ink = Color.rgb(8, 19, 29)
     private val panel = Color.rgb(16, 37, 53)
     private val panelLight = Color.rgb(24, 54, 74)
@@ -54,38 +68,48 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private val gold = Color.rgb(255, 208, 106)
     private val candidateHighlight = Color.rgb(178, 210, 203)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scoreDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+
+    // 数据与音效：成绩榜、每难度存档、题库读取、本地音效
     private val scores = ScoreRepository(context)
     private val progress = ProgressRepository(context)
     private val bank = PuzzleBank(context)
     private val sounds = SoundEffects(context)
 
+    // 全局页面与首页焦点（homeFocus：0..3=四个难度卡片，4=最好成绩，5=关卡选择，6=继续上局）
     private var page = Page.HOME
     private var homeFocus = 0
     private var difficulty = Difficulty.EASY
     private var exitOpen = false
     private var exitSelected = false
 
+    // 关卡选择页状态（levelFocus：0..3=难度页签，4..15=数字键盘，16=返回，17=随机一题）
     private var levelDifficulty = Difficulty.EASY
     private val levelInput = StringBuilder()
     private var levelFocus = 4
     private var levelMessage: String? = null
 
+    // 成绩榜页状态（scoreFocus：0..3=难度页签，4=返回）
     private var scoreDifficulty = Difficulty.EASY
     private var scoreFocus = 4
 
+    // 做题状态：题面、每格填写、手工预选、自动候选排除、候选数开关
     private var puzzle: Puzzle? = null
     private var entries = IntArray(0)
     private var candidateMasks = IntArray(0)
     private var excludedMasks = IntArray(0)
     private var showCandidates = false
     private var selectedCell = 0
-    private var incorrectCells = emptySet<Int>()
+    private var incorrectCells = emptySet<Int>()  // 校验失败时标红的格子下标
     private var statusMessage: String? = null
     private var sideFocus = SideFocus.NONE
     private var confirmClearOpen = false
     private var confirmClearSelected = false
+
+    // 结算页按钮焦点：0=查看成绩，1=下一题，2=返回首页
     private var rewardFocus = 1
 
+    // 数字 / 候选数选择面板状态
     private var pickerOpen = false
     private var pickerSelection = 4
     private var pickerClearFocused = false
@@ -94,11 +118,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private var pickerLimitReached = false
     private var pickerExclusionMode = false
 
+    // 计时：startedAt=本次开始时刻（-1 表示暂停），accumulatedMillis=已累计毫秒
     private var startedAt = -1L
     private var accumulatedMillis = 0L
     private var elapsedSeconds = 0L
     private var newRecord = false
 
+    // 触摸：单击分发点击、长按在空格上打开候选数面板
     private val touchDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(event: MotionEvent): Boolean = true
 
@@ -118,6 +144,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
     })
 
+    // 计时刷新：做题页每 250ms 重算用时并重绘（游戏时间计时在这里驱动）
     private val ticker = object : Runnable {
         override fun run() {
             if (page == Page.GAME && startedAt >= 0L) {
@@ -144,6 +171,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         super.onDetachedFromWindow()
     }
 
+    // 统一按设计坐标缩放，再按 page 分派到各页的 drawXxx
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val scale = min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT)
@@ -168,6 +196,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return true
     }
 
+    // 按键总入口：按当前页面分派；处理成功则存档并重绘
     fun handleKey(keyCode: Int): Boolean {
         val handled = when (page) {
             Page.HOME -> handleHomeKey(keyCode)
@@ -183,6 +212,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return handled
     }
 
+    // 仅在做题页把题号、填写、候选、焦点、用时写入该难度槽位
     fun saveProgress() {
         if (page != Page.GAME) return
         val current = puzzle ?: return
@@ -194,6 +224,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         )
     }
 
+    // 离开做题页：把本次用时结算进累计值并暂停计时
     fun pauseGame() {
         if (page == Page.GAME) {
             accumulatedMillis = currentElapsedMillis()
@@ -203,12 +234,14 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         saveProgress()
     }
 
+    // 回到做题页：恢复计时
     fun resumeGame() {
         if (page == Page.GAME && startedAt < 0L) startedAt = SystemClock.elapsedRealtime()
     }
 
     // ---------------------------------------------------------------- navigation
 
+    // 点击总入口：按当前页面分派
     private fun handleTap(x: Float, y: Float): Boolean = when (page) {
         Page.HOME -> handleHomeTap(x, y)
         Page.LEVEL_SELECT -> handleLevelTap(x, y)
@@ -217,6 +250,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         Page.SCORES -> handleScoresTap(x, y)
     }
 
+    // 长按空格打开候选数面板
     private fun handleLongPress(x: Float, y: Float): Boolean {
         if (page != Page.GAME || pickerOpen) return false
         val current = puzzle ?: return false
@@ -231,6 +265,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     // ---------------------------------------------------------------- home
 
+    // 首页四个难度卡片的位置
     private fun difficultyCardRect(index: Int): RectF {
         val gap = 20f
         val width = (914f - gap * (Difficulty.entries.size - 1)) / Difficulty.entries.size
@@ -244,6 +279,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         else -> RectF(1382f, 800f, 1716f, 920f)
     }
 
+    // 首页按键：方向键移动焦点，确定进入，返回弹出退出确认
     private fun handleHomeKey(keyCode: Int): Boolean {
         if (exitOpen) {
             when (keyCode) {
@@ -252,6 +288,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     if (exitSelected) exitApp() else exitOpen = false
                 }
+
                 KeyEvent.KEYCODE_BACK -> exitOpen = false
                 else -> return true
             }
@@ -263,11 +300,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             } else {
                 (homeFocus - 1).coerceAtLeast(4)
             }
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> homeFocus = if (homeFocus < 4) {
                 (homeFocus + 1).coerceAtMost(3)
             } else {
                 (homeFocus + 1).coerceAtMost(6)
             }
+
             KeyEvent.KEYCODE_DPAD_UP -> homeFocus = if (homeFocus < 4) homeFocus else (homeFocus - 4).coerceAtMost(3)
             KeyEvent.KEYCODE_DPAD_DOWN -> homeFocus = if (homeFocus < 4) (4 + homeFocus).coerceAtMost(6) else homeFocus
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> activateHome()
@@ -275,22 +314,26 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 exitSelected = false
                 exitOpen = true
             }
+
             else -> return false
         }
         return true
     }
 
+    // 首页确定键：难度卡片开局 / 最好成绩 / 关卡选择 / 继续上局
     private fun activateHome() {
         when (homeFocus) {
             in 0..3 -> {
                 difficulty = Difficulty.entries[homeFocus]
                 startDifficulty(difficulty)
             }
+
             4 -> {
                 scoreDifficulty = difficulty
                 scoreFocus = 4
                 page = Page.SCORES
             }
+
             5 -> {
                 levelDifficulty = difficulty
                 levelInput.clear()
@@ -298,10 +341,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 levelMessage = null
                 page = Page.LEVEL_SELECT
             }
+
             6 -> progress.latestDifficulty()?.let(::startDifficulty)
         }
     }
 
+    // 首页触摸：点难度卡片或底部按钮
     private fun handleHomeTap(x: Float, y: Float): Boolean {
         if (exitOpen) {
             when {
@@ -309,6 +354,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     exitSelected = false
                     exitOpen = false
                 }
+
                 contains(x, y, 936f, 588f, 1435f, 710f) -> exitApp()
                 else -> Unit
             }
@@ -334,15 +380,19 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     // ---------------------------------------------------------------- level select
 
+    // 顶部难度页签
     private fun levelTabRect(index: Int): RectF =
         RectF(96f + index * 196f, 140f, 96f + index * 196f + 180f, 206f)
 
+    // 3×4 自绘数字键盘：1–9、←（删除）、0、确定
     private fun levelKeyRect(index: Int): RectF {
         val row = index / 3
         val column = index % 3
-        return RectF(LEVEL_KEY_LEFT + column * (LEVEL_KEY + LEVEL_KEY_GAP), LEVEL_KEY_TOP + row * (LEVEL_KEY + LEVEL_KEY_GAP),
+        return RectF(
+            LEVEL_KEY_LEFT + column * (LEVEL_KEY + LEVEL_KEY_GAP), LEVEL_KEY_TOP + row * (LEVEL_KEY + LEVEL_KEY_GAP),
             LEVEL_KEY_LEFT + column * (LEVEL_KEY + LEVEL_KEY_GAP) + LEVEL_KEY,
-            LEVEL_KEY_TOP + row * (LEVEL_KEY + LEVEL_KEY_GAP) + LEVEL_KEY)
+            LEVEL_KEY_TOP + row * (LEVEL_KEY + LEVEL_KEY_GAP) + LEVEL_KEY
+        )
     }
 
     private fun levelButtonRect(index: Int): RectF = when (index) {
@@ -352,6 +402,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     private fun levelMaxDigits(): Int = bank.count(levelDifficulty).toString().length
 
+    // 关卡选择：数字键输入题号，方向键在键盘上移动，确定执行
     private fun handleLevelKey(keyCode: Int): Boolean {
         if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             appendLevelDigit(keyCode - KeyEvent.KEYCODE_0)
@@ -366,18 +417,21 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 if (levelInput.isNotEmpty()) levelInput.deleteCharAt(levelInput.length - 1)
                 levelMessage = null
             }
+
             KeyEvent.KEYCODE_DPAD_LEFT -> levelFocus = when {
                 levelFocus in 0..3 -> (levelFocus - 1).coerceAtLeast(0)
                 levelFocus in 4..15 -> if ((levelFocus - 4) % 3 > 0) levelFocus - 1 else levelFocus
                 levelFocus == 17 -> 16
                 else -> levelFocus
             }
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> levelFocus = when {
                 levelFocus in 0..3 -> (levelFocus + 1).coerceAtMost(3)
                 levelFocus in 4..15 -> if ((levelFocus - 4) % 3 < 2) levelFocus + 1 else levelFocus
                 levelFocus == 16 -> 17
                 else -> levelFocus
             }
+
             KeyEvent.KEYCODE_DPAD_UP -> levelFocus = when {
                 levelFocus in 0..3 -> levelFocus
                 levelFocus in 4..15 -> if (levelFocus - 4 >= 3) levelFocus - 3 else levelFocus - 4
@@ -385,11 +439,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 levelFocus == 17 -> 14
                 else -> levelFocus
             }
+
             KeyEvent.KEYCODE_DPAD_DOWN -> levelFocus = when {
                 levelFocus in 0..3 -> 4 + levelFocus.coerceAtMost(2)
                 levelFocus in 4..15 -> if (levelFocus - 4 < 9) levelFocus + 3 else 16
                 else -> levelFocus
             }
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> activateLevelFocus()
             KeyEvent.KEYCODE_BACK -> page = Page.HOME
             else -> return false
@@ -397,22 +453,26 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return true
     }
 
+    // 当前焦点对应的键盘按键：难度页签 / 数字 / 删除 / 确定 / 返回 / 随机一题
     private fun activateLevelFocus() {
         when {
             levelFocus in 0..3 -> {
                 levelDifficulty = Difficulty.entries[levelFocus]
                 levelMessage = null
             }
+
             levelFocus in 4..15 -> when (val key = levelFocus - 4) {
                 in 0..8 -> appendLevelDigit(key + 1)
                 9 -> if (levelInput.isNotEmpty()) levelInput.deleteCharAt(levelInput.length - 1)
                 10 -> appendLevelDigit(0)
                 else -> confirmLevelInput()
             }
+
             levelFocus == 16 -> {
                 levelInput.clear()
                 page = Page.HOME
             }
+
             levelFocus == 17 -> {
                 levelInput.clear()
                 levelMessage = null
@@ -429,6 +489,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         sounds.playClick()
     }
 
+    // 校验题号在 1..count 内后从题库读取并开局
     private fun confirmLevelInput() {
         val count = bank.count(levelDifficulty)
         val id = levelInput.toString().toIntOrNull()
@@ -445,6 +506,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         beginGame(selected)
     }
 
+    // 关卡选择触摸：页签 / 数字键 / 底部按钮
     private fun handleLevelTap(x: Float, y: Float): Boolean {
         Difficulty.entries.forEachIndexed { index, item ->
             if (levelTabRect(index).contains(x, y)) {
@@ -473,17 +535,20 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     // ---------------------------------------------------------------- game start / resume
 
+    // 开始某难度：有存档就继续，否则随机开一题
     private fun startDifficulty(target: Difficulty) {
         difficulty = target
         if (progress.has(target)) startSaved(target) else startRandom(target)
     }
 
+    // 从该难度题库随机取一题
     private fun startRandom(target: Difficulty) {
         val id = bank.randomId(target)
         val selected = bank.read(target, id) ?: return
         beginGame(selected)
     }
 
+    // 读取存档并用存档题号重读题面；题面格不一致则丢弃存档改随机
     private fun startSaved(target: Difficulty) {
         val saved = progress.load(target)
         val selected = saved?.let { bank.read(it.difficulty, it.puzzleId) }
@@ -510,11 +575,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     private fun isConsistent(saved: GameProgress, selected: Puzzle): Boolean =
         saved.entries.size == CELL_COUNT &&
-            saved.candidateMasks.size == CELL_COUNT &&
-            saved.excludedMasks.size == CELL_COUNT &&
-            saved.selectedCell in 0 until CELL_COUNT &&
-            saved.entries.indices.all { !selected.isGiven(it) || saved.entries[it] == selected.givens[it] }
+                saved.candidateMasks.size == CELL_COUNT &&
+                saved.excludedMasks.size == CELL_COUNT &&
+                saved.selectedCell in 0 until CELL_COUNT &&
+                saved.entries.indices.all { !selected.isGiven(it) || saved.entries[it] == selected.givens[it] }
 
+    // 初始化一局的全部状态并清零计时
     private fun beginGame(selected: Puzzle) {
         puzzle = selected
         difficulty = selected.difficulty
@@ -534,6 +600,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         saveProgress()
     }
 
+    // 清除所有填写：恢复题面、清空预选与错误，保留计时与焦点
     private fun clearAllEntries() {
         val current = puzzle ?: return
         entries = current.givens.copyOf()
@@ -546,6 +613,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         sideFocus = SideFocus.NONE
     }
 
+    // 这里是自动下一关按钮：同难度随机换一题（排除当前题），并重新计时
     private fun nextPuzzle() {
         val current = puzzle ?: return
         val id = bank.randomId(current.difficulty, current.id)
@@ -553,7 +621,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         beginGame(next)
     }
 
-    /** Cycles the right-side button focus: 清除填写 → 下一题 → 候选数 → 清除填写… */
+    /** 在右侧按钮间循环切换：清除填写 → 下一题 → 候选数 → 清除填写… */
     private fun cycleSideFocus(forward: Boolean): SideFocus {
         val order = listOf(SideFocus.CLEAR_ALL, SideFocus.NEXT, SideFocus.CANDIDATES)
         val index = order.indexOf(sideFocus).coerceAtLeast(0)
@@ -565,11 +633,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         showCandidates = !showCandidates
     }
 
+    // 当前用时 = 已累计毫秒 + 本次运行时长
     private fun currentElapsedMillis(): Long = accumulatedMillis +
-        if (startedAt >= 0L) (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L) else 0L
+            if (startedAt >= 0L) (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L) else 0L
 
     // ---------------------------------------------------------------- game keys
 
+    // 做题页按键：弹窗 > 选择面板 > 右侧按钮区 > 棋盘四向移动与填数
     private fun handleGameKey(keyCode: Int): Boolean {
         val current = puzzle ?: return false
         if (confirmClearOpen) {
@@ -580,6 +650,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     if (confirmClearSelected) clearAllEntries()
                     confirmClearOpen = false
                 }
+
                 KeyEvent.KEYCODE_BACK -> confirmClearOpen = false
                 else -> return true
             }
@@ -597,11 +668,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                             confirmClearOpen = true
                             confirmClearSelected = false
                         }
+
                         SideFocus.NEXT -> nextPuzzle()
                         SideFocus.CANDIDATES -> toggleCandidates()
                         SideFocus.NONE -> Unit
                     }
                 }
+
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BACK -> sideFocus = SideFocus.NONE
                 else -> return false
             }
@@ -619,18 +692,22 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             } else {
                 selectedCell = row * SIDE + column + 1
             }
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (!current.isGiven(selectedCell)) openValuePicker()
             }
+
             KeyEvent.KEYCODE_MENU -> {
                 if (!current.isGiven(selectedCell) && entries[selectedCell] == 0) openCandidatePicker()
             }
+
             KeyEvent.KEYCODE_BACK -> showHome()
             else -> return false
         }
         return true
     }
 
+    // 做题页触摸
     private fun handleGameTap(x: Float, y: Float): Boolean {
         val current = puzzle ?: return false
         if (confirmClearOpen) {
@@ -668,6 +745,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return true
     }
 
+    // 填入数字；填满 81 格后一次性校验，错误则标红
     private fun enterValue(value: Int) {
         val current = puzzle ?: return
         if (current.isGiven(selectedCell)) return
@@ -688,6 +766,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
     }
 
+    // 完成：停止计时、清存档、记录成绩、进入结算页
     private fun finishGame(current: Puzzle) {
         elapsedSeconds = currentElapsedMillis() / 1000L
         startedAt = -1L
@@ -700,6 +779,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     // ---------------------------------------------------------------- picker
 
+    // 打开填数字面板（默认聚焦 5，底部可清除）
     private fun openValuePicker() {
         pickerMode = PickerMode.VALUE
         pickerExclusionMode = false
@@ -710,6 +790,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         pickerOpen = true
     }
 
+    // 打开候选数 / 预选面板
     private fun openCandidatePicker() {
         pickerMode = PickerMode.CANDIDATES
         pickerClearFocused = false
@@ -727,7 +808,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private fun togglePickerCandidate() {
         val bit = 1 shl pickerSelection
         if (pickerExclusionMode) {
-            // Only numbers the board still allows can be toggled; crossing one out hides it.
+            // 只能切换棋盘当前仍允许的数字；划掉后该候选数不再显示
             if (SudokuRules.candidateMask(entries, selectedCell) and bit == 0) return
             pickerDraftMask = pickerDraftMask xor bit
             pickerLimitReached = false
@@ -744,7 +825,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
     }
 
-    /** Commits the picker draft as either manual pencil marks or exclusions from the auto set. */
+    /** 提交选择面板的草稿：写入手工预选，或写入对自动候选的排除。 */
     private fun applyCandidateDraft() {
         if (pickerExclusionMode) {
             val auto = SudokuRules.candidateMask(entries, selectedCell)
@@ -765,10 +846,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 pickerSelection--
                 pickerLimitReached = false
             }
+
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (!pickerClearFocused && column < 2) {
                 pickerSelection++
                 pickerLimitReached = false
             }
+
             KeyEvent.KEYCODE_DPAD_UP -> {
                 if (pickerClearFocused) {
                     pickerClearFocused = false
@@ -777,6 +860,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     pickerLimitReached = false
                 }
             }
+
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!pickerClearFocused) {
                 if (row < 2) {
                     pickerSelection += 3
@@ -785,6 +869,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     pickerClearFocused = true
                 }
             }
+
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 pickerOpen = false
                 if (pickerMode == PickerMode.VALUE) {
@@ -793,11 +878,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     applyCandidateDraft()
                 }
             }
+
             KeyEvent.KEYCODE_MENU -> if (pickerMode == PickerMode.CANDIDATES) togglePickerCandidate()
             KeyEvent.KEYCODE_BACK -> {
                 pickerOpen = false
                 pickerLimitReached = false
             }
+
             else -> return false
         }
         return true
@@ -831,12 +918,14 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     pickerLimitReached = false
                     return true
                 }
+
                 contains(x, y, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f) -> {
                     applyCandidateDraft()
                     pickerOpen = false
                     pickerLimitReached = false
                     return true
                 }
+
                 else -> Unit
             }
         } else {
@@ -854,6 +943,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return true
     }
 
+    // 选择面板的居中布局
     private fun pickerLayout(): PickerLayout {
         val columns = 3
         val rows = 3
@@ -878,6 +968,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         )
     }
 
+    // 把设计坐标换算成棋盘格子下标，落在棋盘外返回 null
     private fun boardCellAt(x: Float, y: Float): Int? {
         val left = 96f
         val top = 48f
@@ -902,6 +993,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return true
     }
 
+    // 结算页三个按钮：查看成绩 / 下一题 / 返回首页
     private fun activateReward() {
         when (rewardFocus) {
             0 -> {
@@ -909,6 +1001,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 scoreFocus = 4
                 page = Page.SCORES
             }
+
             1 -> nextPuzzle()
             else -> showHome()
         }
@@ -920,14 +1013,17 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 rewardFocus = 0
                 activateReward()
             }
+
             contains(x, y, 900f, 680f, 1200f, 800f) -> {
                 rewardFocus = 1
                 activateReward()
             }
+
             contains(x, y, 1240f, 680f, 1540f, 800f) -> {
                 rewardFocus = 2
                 activateReward()
             }
+
             else -> return false
         }
         return true
@@ -945,6 +1041,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (scoreFocus in 0..3) scoreDifficulty = Difficulty.entries[scoreFocus] else showHome()
             }
+
             KeyEvent.KEYCODE_BACK -> showHome()
             else -> return false
         }
@@ -967,6 +1064,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         return false
     }
 
+    // 返回首页：先存档，再清空做题状态
     private fun showHome() {
         pauseGame()
         puzzle = null
@@ -981,6 +1079,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
     // ---------------------------------------------------------------- drawing
 
+    // 背景：深色底 + 两个装饰圆
     private fun drawBackground(canvas: Canvas) {
         canvas.drawColor(ink)
         paint.color = panel
@@ -989,6 +1088,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         canvas.drawCircle(1760f, 970f, 500f, paint)
     }
 
+    // 首页：左侧标题/提示，右侧难度选择与底部按钮
     private fun drawHome(canvas: Canvas) {
         text(canvas, "数独", 128f, 330f, 126f, cream, true)
         text(canvas, "题库版", 132f, 430f, 44f, mint)
@@ -1004,6 +1104,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         rounded(canvas, 726f, 84f, 1792f, 996f, 32f, panel)
         text(canvas, "选择难度", 803f, 200f, 46f, cream, true)
         text(canvas, "评分来自题库", 1715f, 201f, 28f, muted, align = Paint.Align.RIGHT)
+        // 这里是首页难度选择：四个难度卡片（有存档时标注“继续上局”）
         Difficulty.entries.forEachIndexed { index, item ->
             val rect = difficultyCardRect(index)
             val saved = progress.has(item)
@@ -1016,6 +1117,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
         text(canvas, "有存档的难度会继续上次的一局，其余随机开新题", 803f, 520f, 27f, muted)
 
+        // 底部按钮：最好成绩 / 关卡选择 / 继续上局（无存档时禁用）
         actionButton(canvas, 802f, 800f, 1076f, 920f, "最好成绩", homeFocus == 4, false)
         actionButton(canvas, 1092f, 800f, 1366f, 920f, "关卡选择", homeFocus == 5, false)
         actionButton(
@@ -1026,6 +1128,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         if (exitOpen) drawExitDialog(canvas)
     }
 
+    // 退出应用确认框
     private fun drawExitDialog(canvas: Canvas) {
         paint.color = Color.argb(215, 8, 19, 29)
         canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
@@ -1037,6 +1140,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         actionButton(canvas, 936f, 588f, 1435f, 710f, "退出应用", exitSelected, exitSelected)
     }
 
+    // 清除填写确认框
     private fun drawConfirmClearDialog(canvas: Canvas) {
         paint.color = Color.argb(215, 8, 19, 29)
         canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
@@ -1048,17 +1152,22 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         actionButton(canvas, 936f, 588f, 1435f, 710f, "清除", confirmClearSelected, confirmClearSelected)
     }
 
+    // 这里是手动选择关卡页：难度页签 + 题号输入 + 3×4 自绘键盘
     private fun drawLevelSelect(canvas: Canvas) {
         text(canvas, "关卡选择", 96f, 110f, 54f, cream, true)
         text(canvas, "题号 = 该难度题库的行号，同一题号在不同难度下是不同题目", 96f, 700f, 25f, muted)
 
         Difficulty.entries.forEachIndexed { index, item ->
             val rect = levelTabRect(index)
-            rounded(canvas, rect.left, rect.top, rect.right, rect.bottom, 16f,
-                if (levelDifficulty == item) Color.rgb(31, 74, 84) else ink)
+            rounded(
+                canvas, rect.left, rect.top, rect.right, rect.bottom, 16f,
+                if (levelDifficulty == item) Color.rgb(31, 74, 84) else ink
+            )
             if (levelFocus == index) strokeRound(canvas, rect.left, rect.top, rect.right, rect.bottom, 16f, cream, 5f)
-            textCenter(canvas, item.label, (rect.left + rect.right) / 2f, (rect.top + rect.bottom) / 2f + 12f,
-                30f, if (levelDifficulty == item) mint else cream, true)
+            textCenter(
+                canvas, item.label, (rect.left + rect.right) / 2f, (rect.top + rect.bottom) / 2f + 12f,
+                30f, if (levelDifficulty == item) mint else cream, true
+            )
         }
 
         rounded(canvas, 96f, 250f, 900f, 430f, 28f, panel)
@@ -1066,11 +1175,14 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         text(canvas, "题号", 132f, 320f, 30f, muted)
         val count = bank.count(levelDifficulty)
         val input = levelInput.toString()
-        text(canvas, if (input.isEmpty()) "—" else input, 132f, 400f, 92f,
-            if (input.isEmpty()) muted else cream, true)
+        text(
+            canvas, if (input.isEmpty()) "—" else input, 132f, 400f, 92f,
+            if (input.isEmpty()) muted else cream, true
+        )
         textCenter(canvas, "可输入 1–$count", 690f, 400f, 26f, muted)
         levelMessage?.let { text(canvas, it, 96f, 500f, 34f, coral, true) }
 
+        // 3×4 数字键盘：1–9、←、0、确定
         repeat(3) { row ->
             repeat(3) { column ->
                 val index = row * 3 + column
@@ -1080,10 +1192,14 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         drawLevelKey(canvas, 9, "←")
         drawLevelKey(canvas, 10, "0")
         drawLevelKey(canvas, 11, "确定")
-        actionButton(canvas, levelButtonRect(0).left, levelButtonRect(0).top, levelButtonRect(0).right,
-            levelButtonRect(0).bottom, "返回", levelFocus == 16, false)
-        actionButton(canvas, levelButtonRect(1).left, levelButtonRect(1).top, levelButtonRect(1).right,
-            levelButtonRect(1).bottom, "随机一题", levelFocus == 17, false)
+        actionButton(
+            canvas, levelButtonRect(0).left, levelButtonRect(0).top, levelButtonRect(0).right,
+            levelButtonRect(0).bottom, "返回", levelFocus == 16, false
+        )
+        actionButton(
+            canvas, levelButtonRect(1).left, levelButtonRect(1).top, levelButtonRect(1).right,
+            levelButtonRect(1).bottom, "随机一题", levelFocus == 17, false
+        )
     }
 
     private fun drawLevelKey(canvas: Canvas, index: Int, label: String) {
@@ -1095,10 +1211,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         } else {
             strokeRound(canvas, rect.left, rect.top, rect.right, rect.bottom, 20f, panelLight, 2f)
         }
-        textCenter(canvas, label, (rect.left + rect.right) / 2f, (rect.top + rect.bottom) / 2f + 14f,
-            if (index == 11) 34f else 56f, if (focused) ink else cream, true)
+        textCenter(
+            canvas, label, (rect.left + rect.right) / 2f, (rect.top + rect.bottom) / 2f + 14f,
+            if (index == 11) 34f else 56f, if (focused) ink else cream, true
+        )
     }
 
+    // 这里是游戏九宫格：先画格子底色与宫线，再填数字、候选数，最后画右侧信息与按钮
     private fun drawGame(canvas: Canvas) {
         val current = puzzle ?: return
         val left = 96f
@@ -1111,19 +1230,27 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
 
         val selectedRow = selectedCell / SIDE
         val selectedColumn = selectedCell % SIDE
+        // 格子底色：当前选中格、同行同列同宫、题面格
         entries.indices.forEach { index ->
             val row = index / SIDE
             val column = index % SIDE
             val sameGroup = row == selectedRow || column == selectedColumn ||
-                (row / BLOCK_ROWS == selectedRow / BLOCK_ROWS && column / BLOCK_COLUMNS == selectedColumn / BLOCK_COLUMNS)
+                    (row / BLOCK_ROWS == selectedRow / BLOCK_ROWS && column / BLOCK_COLUMNS == selectedColumn / BLOCK_COLUMNS)
             paint.color = when {
                 index == selectedCell -> mint
                 sameGroup -> Color.rgb(225, 234, 231)
                 current.isGiven(index) -> Color.rgb(241, 238, 231)
                 else -> Color.WHITE
             }
-            canvas.drawRect(left + column * cell, top + row * cell, left + (column + 1) * cell, top + (row + 1) * cell, paint)
+            canvas.drawRect(
+                left + column * cell,
+                top + row * cell,
+                left + (column + 1) * cell,
+                top + (row + 1) * cell,
+                paint
+            )
         }
+        // 宫线：3×3 粗线，其余细线
         for (line in 0..SIDE) {
             paint.color = if (line % BLOCK_COLUMNS == 0) panel else Color.rgb(154, 173, 181)
             paint.strokeWidth = if (line % BLOCK_COLUMNS == 0) 5f else 1.5f
@@ -1132,6 +1259,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             paint.strokeWidth = if (line % BLOCK_ROWS == 0) 5f else 1.5f
             canvas.drawLine(left, top + line * cell, left + boardPixels, top + line * cell, paint)
         }
+        // 已填数字（错误显示红色，题面为深色）
         entries.forEachIndexed { index, value ->
             if (value != 0) {
                 val color = when {
@@ -1142,11 +1270,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 }
                 val row = index / SIDE
                 val column = index % SIDE
-                textCenter(canvas, value.toString(), left + column * cell + cell / 2f,
-                    top + row * cell + cell * .72f, cell * .66f, color, true)
+                textCenter(
+                    canvas, value.toString(), left + column * cell + cell / 2f,
+                    top + row * cell + cell * .72f, cell * .66f, color, true
+                )
             }
         }
-        // A filled selection highlights matching candidates in every empty cell, refreshed each frame.
+        // 这里是候选数的显示：已填数字会高亮所有空格里相同的候选数
         val highlightValue = entries[selectedCell]
         candidateMasks.forEachIndexed { index, mask ->
             if (entries[index] == 0 && mask != 0) {
@@ -1173,7 +1303,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             }
         }
         if (showCandidates) {
-            // Auto candidates only fill cells without manual pencil marks, so the two can coexist.
+            // 自动候选数只补没有手工预选的空格，两者可以共存
             entries.indices.forEach { index ->
                 if (entries[index] == 0 && candidateMasks[index] == 0) {
                     val mask = SudokuRules.candidateMask(entries, index) and excludedMasks[index].inv()
@@ -1181,28 +1311,40 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 }
             }
         }
-        strokeRect(canvas, left + selectedColumn * cell + 3f, top + selectedRow * cell + 3f,
-            left + (selectedColumn + 1) * cell - 3f, top + (selectedRow + 1) * cell - 3f, mint, 7f)
+        strokeRect(
+            canvas, left + selectedColumn * cell + 3f, top + selectedRow * cell + 3f,
+            left + (selectedColumn + 1) * cell - 3f, top + (selectedRow + 1) * cell - 3f, mint, 7f
+        )
 
         text(canvas, "${current.difficulty.label} · 第 ${current.id} 题", 1165f, 135f, 40f, mint, true)
         text(canvas, "评分 ${current.rating}", 1165f, 190f, 28f, muted)
+        // 游戏时间计时显示在这里（右侧上方）
         text(canvas, formatTime(elapsedSeconds), 1165f, 290f, 74f, cream)
         text(canvas, "本局用时", 1165f, 345f, 26f, muted)
 
-        actionButton(canvas, 1165f, 400f, 1480f, 520f, "清除填写",
-            sideFocus == SideFocus.CLEAR_ALL, false)
-        actionButton(canvas, 1495f, 400f, 1824f, 520f, "下一题",
-            sideFocus == SideFocus.NEXT, false)
-        actionButton(canvas, 1165f, 540f, 1824f, 624f,
+        // 右侧按钮区：清除填写 / 下一题 / 候选数开关
+        actionButton(
+            canvas, 1165f, 400f, 1480f, 520f, "清除填写",
+            sideFocus == SideFocus.CLEAR_ALL, false
+        )
+        actionButton(
+            canvas, 1495f, 400f, 1824f, 520f, "下一题",
+            sideFocus == SideFocus.NEXT, false
+        )
+        actionButton(
+            canvas, 1165f, 540f, 1824f, 624f,
             if (showCandidates) "候选数显示：开" else "候选数显示：关",
-            sideFocus == SideFocus.CANDIDATES, showCandidates)
+            sideFocus == SideFocus.CANDIDATES, showCandidates
+        )
         text(canvas, "遥控器：最右列按右进入按钮", 1165f, 668f, 23f, muted)
 
+        // 完成度进度条
         val filled = entries.count { it != 0 }
         text(canvas, "完成度  $filled / ${entries.size}", 1165f, 720f, 27f, cream)
         rounded(canvas, 1165f, 740f, 1824f, 756f, 8f, panelLight)
         rounded(canvas, 1165f, 740f, 1165f + 659f * filled / entries.size, 756f, 8f, mint)
 
+        // 操作提示
         text(canvas, "遥控器操作", 1165f, 814f, 32f, cream, true)
         text(canvas, "方向键移动 · 确定键填数", 1165f, 856f, 25f, muted)
         text(canvas, "菜单键为空格添加预选数字", 1165f, 896f, 25f, muted)
@@ -1213,7 +1355,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         if (confirmClearOpen) drawConfirmClearDialog(canvas)
     }
 
-    /** Draws the computed candidates of one empty cell as a muted 3×3 mini grid. */
+    /** 把某个空格的候选数以 3×3 小数字画在格子里。 */
     private fun drawAutoCandidates(
         canvas: Canvas, index: Int, mask: Int, left: Float, top: Float, cell: Float,
         highlightValue: Int,
@@ -1228,13 +1370,15 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                 val value = numberIndex + 1
                 val xFactor = .2f + (numberIndex % 3) * .3f
                 val yFactor = .32f + (numberIndex / 3) * .28f
-                drawCandidateDigit(canvas, value, cellLeft + cell * xFactor, cellTop + cell * yFactor,
-                    size, color, value == highlightValue, false)
+                drawCandidateDigit(
+                    canvas, value, cellLeft + cell * xFactor, cellTop + cell * yFactor,
+                    size, color, value == highlightValue, false
+                )
             }
         }
     }
 
-    /** Draws one candidate digit, placing a dark badge behind it when it matches the selected value. */
+    /** 画一个候选数小数字，命中当前选中数字时加深色底高亮。 */
     private fun drawCandidateDigit(
         canvas: Canvas, value: Int, x: Float, baseline: Float, size: Float,
         color: Int, highlighted: Boolean, bold: Boolean,
@@ -1243,25 +1387,30 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             val halfWidth = size * .52f
             val halfHeight = size * .5f
             val centerY = baseline - size * .36f
-            rounded(canvas, x - halfWidth, centerY - halfHeight, x + halfWidth, centerY + halfHeight,
-                size * .22f, candidateHighlight)
+            rounded(
+                canvas, x - halfWidth, centerY - halfHeight, x + halfWidth, centerY + halfHeight,
+                size * .22f, candidateHighlight
+            )
             textCenter(canvas, value.toString(), x, baseline, size, ink, bold)
         } else {
             textCenter(canvas, value.toString(), x, baseline, size, color, bold)
         }
     }
 
+    // 数字 / 候选数选择面板：3×3 网格 + 底部按钮
     private fun drawPicker(canvas: Canvas) {
         paint.color = Color.argb(145, 8, 19, 29)
         canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
         val layout = pickerLayout()
         rounded(canvas, layout.left, layout.top, layout.right, layout.bottom, 28f, panel)
         strokeRound(canvas, layout.left, layout.top, layout.right, layout.bottom, 28f, panelLight, 3f)
-        textCenter(canvas, when {
-            pickerMode == PickerMode.VALUE -> "选择数字"
-            pickerExclusionMode -> "编辑候选数"
-            else -> "预选数字"
-        }, (layout.left + layout.right) / 2f, layout.top + 76f, 38f, cream, true)
+        textCenter(
+            canvas, when {
+                pickerMode == PickerMode.VALUE -> "选择数字"
+                pickerExclusionMode -> "编辑候选数"
+                else -> "预选数字"
+            }, (layout.left + layout.right) / 2f, layout.top + 76f, 38f, cream, true
+        )
         val autoMask = if (pickerExclusionMode) SudokuRules.candidateMask(entries, selectedCell) else (1 shl SIDE) - 1
         repeat(9) { index ->
             val column = index % 3
@@ -1271,22 +1420,28 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             val focused = !pickerClearFocused && index == pickerSelection
             val chosen = pickerMode == PickerMode.CANDIDATES && pickerDraftMask and (1 shl index) != 0
             val unavailable = pickerExclusionMode && autoMask and (1 shl index) == 0
-            rounded(canvas, x, y, x + layout.key, y + layout.key, 18f, when {
-                focused -> mint
-                chosen -> Color.rgb(31, 74, 84)
-                else -> ink
-            })
-            strokeRound(canvas, x, y, x + layout.key, y + layout.key, 18f, when {
-                focused -> cream
-                chosen -> gold
-                else -> panelLight
-            }, if (focused) 5f else if (chosen) 4f else 2f)
-            textCenter(canvas, "${index + 1}", x + layout.key / 2f, y + layout.key * .7f, 58f, when {
-                unavailable -> muted
-                focused -> ink
-                chosen -> gold
-                else -> cream
-            }, true)
+            rounded(
+                canvas, x, y, x + layout.key, y + layout.key, 18f, when {
+                    focused -> mint
+                    chosen -> Color.rgb(31, 74, 84)
+                    else -> ink
+                }
+            )
+            strokeRound(
+                canvas, x, y, x + layout.key, y + layout.key, 18f, when {
+                    focused -> cream
+                    chosen -> gold
+                    else -> panelLight
+                }, if (focused) 5f else if (chosen) 4f else 2f
+            )
+            textCenter(
+                canvas, "${index + 1}", x + layout.key / 2f, y + layout.key * .7f, 58f, when {
+                    unavailable -> muted
+                    focused -> ink
+                    chosen -> gold
+                    else -> cream
+                }, true
+            )
             if (chosen) {
                 paint.color = gold
                 canvas.drawCircle(x + layout.key - 18f, y + 18f, 8f, paint)
@@ -1296,24 +1451,33 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             val buttonTop = layout.bottom - 92f
             val middle = (layout.left + layout.right) / 2f
             actionButton(canvas, layout.left + 34f, buttonTop, middle - 8f, layout.bottom - 24f, "取消", false, false)
-            actionButton(canvas, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f,
-                if (pickerExclusionMode) "保存候选" else "保存预选", false, true)
+            actionButton(
+                canvas, middle + 8f, buttonTop, layout.right - 34f, layout.bottom - 24f,
+                if (pickerExclusionMode) "保存候选" else "保存预选", false, true
+            )
             val footer = when {
                 pickerExclusionMode -> "点按数字划掉候选 · 菜单键切换"
                 pickerLimitReached -> "每格最多预选 4 个数字"
                 else -> "点按数字切换 · 遥控器菜单键切换"
             }
-            textCenter(canvas, footer, (layout.left + layout.right) / 2f, layout.bottom - 112f, 22f,
-                if (pickerLimitReached) coral else muted)
+            textCenter(
+                canvas, footer, (layout.left + layout.right) / 2f, layout.bottom - 112f, 22f,
+                if (pickerLimitReached) coral else muted
+            )
         } else {
             val clearButton = layout.clearButton
-            actionButton(canvas, clearButton.left, clearButton.top, clearButton.right, clearButton.bottom,
-                "清除", pickerClearFocused, false)
-            textCenter(canvas, "点按或确定键选择 · 向下可选清除", (layout.left + layout.right) / 2f,
-                layout.bottom - 112f, 22f, muted)
+            actionButton(
+                canvas, clearButton.left, clearButton.top, clearButton.right, clearButton.bottom,
+                "清除", pickerClearFocused, false
+            )
+            textCenter(
+                canvas, "点按或确定键选择 · 向下可选清除", (layout.left + layout.right) / 2f,
+                layout.bottom - 112f, 22f, muted
+            )
         }
     }
 
+    // 结算页：完成提示、用时、新纪录，以及查看成绩/下一题/返回首页三个按钮
     private fun drawReward(canvas: Canvas) {
         val current = puzzle
         textCenter(canvas, "完成！", 960f, 315f, 108f, mint, true)
@@ -1327,30 +1491,42 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         actionButton(canvas, 1240f, 680f, 1540f, 800f, "返回首页", rewardFocus == 2, false)
     }
 
+    // 这里是最好成绩列表：四个难度页签 + 每条成绩的用时与完成时间
     private fun drawScores(canvas: Canvas) {
         text(canvas, "最好成绩", 64f, 110f, 54f, cream, true)
         text(canvas, "每个难度保留最快的 10 次", 64f, 150f, 25f, muted)
         Difficulty.entries.forEachIndexed { index, item ->
             val rect = scoreTabRect(index)
-            actionButton(canvas, rect.left, rect.top, rect.right, rect.bottom, item.label,
-                scoreFocus == index, scoreDifficulty == item)
+            actionButton(
+                canvas, rect.left, rect.top, rect.right, rect.bottom, item.label,
+                scoreFocus == index, scoreDifficulty == item
+            )
         }
         actionButton(canvas, 1635f, 65f, 1855f, 130f, "返回", scoreFocus == 4, true)
 
-        val values = scores.scores(scoreDifficulty)
+        // 这里是最好成绩列表：每条显示名次、用时与完成时间
+        val values = scores.entries(scoreDifficulty)
         if (values.isEmpty()) {
             textCenter(canvas, "还没有通关记录", 960f, 540f, 42f, cream, true)
             textCenter(canvas, "完成一局后，成绩会出现在这里", 960f, 595f, 28f, muted)
         } else {
-            values.forEachIndexed { index, seconds ->
+            values.forEachIndexed { index, entry ->
                 val column = index / 5
                 val row = index % 5
                 val x = 150f + column * 850f
                 val y = 300f + row * 120f
                 rounded(canvas, x, y, x + 760f, y + 92f, 16f, panel)
-                text(canvas, "%02d".format(index + 1), x + 35f, y + 60f, 28f,
-                    if (index < 3) gold else muted, true)
-                text(canvas, formatTime(seconds), x + 140f, y + 62f, 36f, cream, true)
+                text(
+                    canvas, "%02d".format(index + 1), x + 35f, y + 60f, 28f,
+                    if (index < 3) gold else muted, true
+                )
+                text(canvas, formatTime(entry.seconds), x + 140f, y + 62f, 36f, cream, true)
+                if (entry.hasCompletedAt) {
+                    text(
+                        canvas, scoreDateFormat.format(Date(entry.completedAtMillis)),
+                        x + 730f, y + 58f, 22f, muted, align = Paint.Align.RIGHT
+                    )
+                }
             }
         }
     }
@@ -1363,16 +1539,27 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private val confirmClearCancelRect: RectF get() = RectF(485f, 588f, 904f, 710f)
     private val confirmClearConfirmRect: RectF get() = RectF(936f, 588f, 1435f, 710f)
 
+    // 首页难度卡片样式
     private fun optionCard(
         canvas: Canvas, l: Float, t: Float, r: Float, b: Float,
         title: String, subtitle: String, selected: Boolean, focused: Boolean, saved: Boolean,
     ) {
         rounded(canvas, l, t, r, b, 24f, if (selected) Color.rgb(31, 74, 84) else ink)
-        if (selected || focused) strokeRound(canvas, l, t, r, b, 24f, if (focused) cream else mint, if (focused) 5f else 4f)
+        if (selected || focused) strokeRound(
+            canvas,
+            l,
+            t,
+            r,
+            b,
+            24f,
+            if (focused) cream else mint,
+            if (focused) 5f else 4f
+        )
         textCenter(canvas, title, (l + r) / 2f, t + 89f, 42f, if (selected) mint else cream, true)
         textCenter(canvas, subtitle, (l + r) / 2f, t + 145f, 24f, if (saved) gold else muted)
     }
 
+    // 通用按钮样式
     private fun actionButton(
         canvas: Canvas, l: Float, t: Float, r: Float, b: Float,
         label: String, focused: Boolean, primary: Boolean, enabled: Boolean = true,
@@ -1392,6 +1579,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         textCenter(canvas, label, (l + r) / 2f, (t + b) / 2f + 14f, 36f, textColor, true)
     }
 
+    // 绘制单行文字
     private fun text(
         canvas: Canvas, value: String, x: Float, baseline: Float, size: Float, color: Int,
         bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT,
@@ -1404,16 +1592,36 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         canvas.drawText(value, x, baseline, paint)
     }
 
-    private fun textCenter(canvas: Canvas, value: String, x: Float, baseline: Float, size: Float, color: Int, bold: Boolean = false) =
+    // 居中绘制文字
+    private fun textCenter(
+        canvas: Canvas,
+        value: String,
+        x: Float,
+        baseline: Float,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ) =
         text(canvas, value, x, baseline, size, color, bold, Paint.Align.CENTER)
 
+    // 填充圆角矩形
     private fun rounded(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, color: Int) {
         paint.style = Paint.Style.FILL
         paint.color = color
         canvas.drawRoundRect(RectF(l, t, r, b), radius, radius, paint)
     }
 
-    private fun strokeRound(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, color: Int, width: Float) {
+    // 描边圆角矩形
+    private fun strokeRound(
+        canvas: Canvas,
+        l: Float,
+        t: Float,
+        r: Float,
+        b: Float,
+        radius: Float,
+        color: Int,
+        width: Float
+    ) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = width
         paint.color = color
@@ -1421,6 +1629,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         paint.style = Paint.Style.FILL
     }
 
+    // 描边矩形
     private fun strokeRect(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, width: Float) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = width
@@ -1429,9 +1638,11 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         paint.style = Paint.Style.FILL
     }
 
+    // 点是否在矩形内（右/下边界开区间）
     private fun contains(x: Float, y: Float, l: Float, t: Float, r: Float, b: Float): Boolean =
         x >= l && x < r && y >= t && y < b
 
+    // 屏幕坐标 → 设计坐标（与 onDraw 的缩放公式一致）
     private fun toDesignPoint(x: Float, y: Float): FloatArray {
         val scale = min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT)
         if (scale <= 0f) return floatArrayOf(-1f, -1f)
@@ -1441,6 +1652,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         )
     }
 
+    // 秒数格式化为 mm:ss 或 h:mm:ss
     private fun formatTime(totalSeconds: Long): String {
         val hours = totalSeconds / 3600
         val minutes = totalSeconds % 3600 / 60

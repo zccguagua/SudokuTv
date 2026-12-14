@@ -1,5 +1,6 @@
 package com.zcc.sudokutv.data
 
+import android.content.Context
 import com.zcc.sudokutv.model.CELL_COUNT
 import com.zcc.sudokutv.model.Difficulty
 import com.zcc.sudokutv.model.GameProgress
@@ -19,15 +20,27 @@ class RepositoryTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Test
-    fun scoresKeepTheTenFastestPerDifficulty() {
+    fun entriesKeepTheTenFastestPerDifficulty() {
         val repository = ScoreRepository(context)
-        (30 downTo 1).forEach { repository.record(Difficulty.HARD, it.toLong()) }
-        val scores = repository.scores(Difficulty.HARD)
-        assertEquals(10, scores.size)
-        assertEquals(listOf(1L, 2L, 3L), scores.take(3))
-        assertTrue(repository.scores(Difficulty.EXPERT).isEmpty())
+        (30 downTo 1).forEach {
+            repository.record(Difficulty.HARD, it.toLong(), completedAtMillis = it * 1_000L)
+        }
+        val entries = repository.entries(Difficulty.HARD)
+        assertEquals(10, entries.size)
+        assertEquals(listOf(1L, 2L, 3L), entries.take(3).map { it.seconds })
+        assertEquals(3_000L, entries.first { it.seconds == 3L }.completedAtMillis)
+        assertTrue(repository.entries(Difficulty.EXPERT).isEmpty())
         assertTrue(repository.record(Difficulty.EXPERT, 50))
         assertFalse(repository.record(Difficulty.EXPERT, 60))
+    }
+
+    @Test
+    fun legacyScoresWithoutTimestampAreKeptAsUnknown() {
+        context.getSharedPreferences("sudoku_scores", Context.MODE_PRIVATE)
+            .edit().putString("EASY", "40,20,30").apply()
+        val entries = ScoreRepository(context).entries(Difficulty.EASY)
+        assertEquals(listOf(20L, 30L, 40L), entries.map { it.seconds })
+        assertTrue(entries.none { it.hasCompletedAt })
     }
 
     @Test

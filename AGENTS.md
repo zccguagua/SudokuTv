@@ -23,7 +23,7 @@
 | `app/src/main/java/com/zcc/sudokutv/model/GameProgress.kt` | 单局存档编解码（v2，兼容 v1） |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleCodec.kt` | 42 字节题库记录解码 |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleBank.kt` | `AssetManager.openFd` 随机读取题库 |
-| `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩 |
+| `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩（含完成时间戳，兼容旧版无时间的记录） |
 | `app/src/main/java/com/zcc/sudokutv/data/ProgressRepository.kt` | 每个难度一局未完成存档 + `latest` 指针 |
 | `app/src/main/assets/bank/*.bin` | 固定题库二进制，**随仓库提交**（每难度前 20000 题，各 840,000 字节，共约 3.2 MiB），不再提供生成流程 |
 | `app/src/test/java/com/zcc/sudokutv/` | JVM 测试（规则、编解码、成绩/存档、题库回读） |
@@ -51,7 +51,7 @@
   正确完成一局播放 `raw/victory_winning`。
 - **下一题**：右侧按钮或结算页 → `nextPuzzle`（同难度、排除当前题、计时归零、覆盖该难度槽位）。
 - **结算**：`finishGame` → 清除该难度存档 → `ScoreRepository.record` → `Page.REWARD`。
-- **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次。
+- **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次，每条显示用时与完成日期时间（旧版无时间戳的记录不显示时间）。
 - **退出应用**：首页返回键 → 退出确认框 → `MainActivity.finishAffinity`。
 
 ## 4. 固定约束
