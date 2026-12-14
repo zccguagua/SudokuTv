@@ -4,6 +4,13 @@
 [Sudoku Exchange Puzzle Bank](https://github.com/grantm/sudoku-exchange-puzzle-bank)（公有领域），
 运行时不联网、不登录、不收集数据。
 
+## 界面
+
+![数独游戏界面](images/game_play1.png)
+![数独游戏界面](images/game_play2.png)
+![数独游戏界面](images/game_main.png)
+![数独游戏界面](images/game_select.png)
+
 ## 功能
 
 - 九宫数独，四档难度：简单 / 中等 / 困难 / 专家
