@@ -6,9 +6,9 @@
 
 ## 界面
 
+![数独游戏界面](images/game_main.png)
 ![数独游戏界面](images/game_play1.png)
 ![数独游戏界面](images/game_play2.png)
-![数独游戏界面](images/game_main.png)
 ![数独游戏界面](images/game_select.png)
 
 ## 功能
