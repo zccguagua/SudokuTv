@@ -1,0 +1,96 @@
+<resources>
+    <string name="app_name">數獨</string>
+
+    <!-- 首頁 -->
+    <string name="brand_subtitle">題庫版</string>
+    <string name="home_headline">選擇難度開始，或輸入關卡號</string>
+    <string name="home_input_hint">遙控器與觸控螢幕皆可操作</string>
+    <string name="home_unfinished">未完成：%1$s · 可繼續</string>
+    <string name="home_select_difficulty">選擇難度</string>
+    <string name="home_rating_source">評分來自題庫</string>
+    <string name="home_continue">繼續上局</string>
+    <string name="home_saved_note">有存檔的難度會繼續上一局，其餘隨機開新題</string>
+    <string name="best_scores">最佳成績</string>
+
+    <!-- 離開確認 -->
+    <string name="exit_title">離開數獨？</string>
+    <string name="exit_message">未完成進度已儲存，下次可以繼續。</string>
+    <string name="cancel">取消</string>
+    <string name="exit_app">離開應用程式</string>
+
+    <!-- 清除確認 -->
+    <string name="clear_title">清除所有填寫？</string>
+    <string name="clear_message">將清空你的所有填寫和預選數字。</string>
+    <string name="clear_confirm">清除</string>
+
+    <!-- 關卡選擇 -->
+    <string name="level_title">關卡選擇</string>
+    <string name="level_note">題號 = 該難度題庫的列號，同一題號在不同難度下是不同題目</string>
+    <string name="level_number_label">題號</string>
+    <string name="level_input_range">可輸入 1–%1$d</string>
+    <string name="level_invalid">請輸入 1–%1$d</string>
+    <string name="level_bank_error">題庫讀取失敗，請重試</string>
+    <string name="key_confirm">確定</string>
+    <string name="back">返回</string>
+    <string name="random_puzzle">隨機一題</string>
+
+    <!-- 做題 -->
+    <string name="game_title">%1$s · 第 %2$d 題</string>
+    <string name="game_rating">評分 %1$s</string>
+    <string name="game_elapsed_label">本局用時</string>
+    <string name="game_clear">清除填寫</string>
+    <string name="game_next">下一題</string>
+    <string name="candidates_on">候選數顯示：開</string>
+    <string name="candidates_off">候選數顯示：關</string>
+    <string name="game_side_hint">遙控器：最右列按右進入按鈕</string>
+    <string name="game_progress">完成度 %1$d / %2$d</string>
+    <string name="game_controls_title">遙控器操作</string>
+    <string name="game_controls_move">方向鍵移動 · 確定鍵填數</string>
+    <string name="game_controls_marks">選單鍵為空格新增預選數字</string>
+    <string name="game_autosave">返回首頁自動儲存進度</string>
+    <string name="status_incorrect">還有數字不正確，請繼續檢查</string>
+    <string name="status_cleared">已清除所有填寫</string>
+
+    <!-- 選擇面板 -->
+    <string name="picker_select_number">選擇數字</string>
+    <string name="picker_edit_candidates">編輯候選數</string>
+    <string name="picker_preselect">預選數字</string>
+    <string name="picker_save_candidates">儲存候選</string>
+    <string name="picker_save_preselect">儲存預選</string>
+    <string name="picker_clear">清除</string>
+    <string name="picker_footer_exclusion">點按數字劃掉候選 · 選單鍵切換</string>
+    <string name="picker_footer_limit">每格最多預選 4 個數字</string>
+    <string name="picker_footer_toggle">點按數字切換 · 遙控器選單鍵切換</string>
+    <string name="picker_footer_value">點按或確定鍵選擇 · 向下可選清除</string>
+
+    <!-- 結算 -->
+    <string name="reward_done">完成！</string>
+    <string name="reward_subtitle">%1$s · 第 %2$d 題 · 評分 %3$s</string>
+    <string name="reward_fallback">本局完成</string>
+    <string name="reward_new_record">新的最佳成績</string>
+    <string name="reward_view_scores">查看成績</string>
+    <string name="reward_home">返回首頁</string>
+
+    <!-- 成績榜 -->
+    <string name="scores_note">每個難度保留最快的 10 次</string>
+    <string name="scores_empty">還沒有通關紀錄</string>
+    <string name="scores_empty_hint">完成一局後，成績會出現在這裡</string>
+
+    <!-- 難度 -->
+    <string name="difficulty_easy">簡單</string>
+    <string name="difficulty_medium">中等</string>
+    <string name="difficulty_hard">困難</string>
+    <string name="difficulty_expert">專家</string>
+    <string name="difficulty_easy_hint">評分 &lt; 1.5</string>
+    <string name="difficulty_medium_hint">評分 &lt; 2.5</string>
+    <string name="difficulty_hard_hint">評分 &lt; 5.0</string>
+    <string name="difficulty_expert_hint">評分 ≥ 5.0</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="settings_language">語言</string>
+    <string name="settings_theme">主題</string>
+    <string name="theme_day">白天模式</string>
+    <string name="theme_night">夜晚模式</string>
+    <string name="settings_language_title">選擇語言</string>
+</resources>

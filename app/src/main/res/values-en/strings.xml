@@ -1,0 +1,96 @@
+<resources>
+    <string name="app_name">Sudoku</string>
+
+    <!-- Home -->
+    <string name="brand_subtitle">Puzzle Bank</string>
+    <string name="home_headline">Pick a difficulty or enter a puzzle number</string>
+    <string name="home_input_hint">Remote and touch both supported</string>
+    <string name="home_unfinished">Unfinished: %1$s · Continue</string>
+    <string name="home_select_difficulty">Choose difficulty</string>
+    <string name="home_rating_source">Rating from puzzle bank</string>
+    <string name="home_continue">Continue</string>
+    <string name="home_saved_note">Difficulties with a save resume where you left off; others start a new random puzzle</string>
+    <string name="best_scores">Best Scores</string>
+
+    <!-- Quit dialog -->
+    <string name="exit_title">Quit Sudoku?</string>
+    <string name="exit_message">Your progress has been saved and can be resumed next time.</string>
+    <string name="cancel">Cancel</string>
+    <string name="exit_app">Quit</string>
+
+    <!-- Clear dialog -->
+    <string name="clear_title">Clear all entries?</string>
+    <string name="clear_message">This clears everything you filled in and your pencil marks.</string>
+    <string name="clear_confirm">Clear</string>
+
+    <!-- Level select -->
+    <string name="level_title">Level Select</string>
+    <string name="level_note">The puzzle number is the row in that difficulty bank; the same number is a different puzzle per difficulty</string>
+    <string name="level_number_label">Puzzle number</string>
+    <string name="level_input_range">Enter 1–%1$d</string>
+    <string name="level_invalid">Please enter 1–%1$d</string>
+    <string name="level_bank_error">Failed to read the puzzle bank, please retry</string>
+    <string name="key_confirm">OK</string>
+    <string name="back">Back</string>
+    <string name="random_puzzle">Random</string>
+
+    <!-- Game -->
+    <string name="game_title">%1$s · No. %2$d</string>
+    <string name="game_rating">Rating %1$s</string>
+    <string name="game_elapsed_label">Time</string>
+    <string name="game_clear">Clear entries</string>
+    <string name="game_next">Next puzzle</string>
+    <string name="candidates_on">Candidates: On</string>
+    <string name="candidates_off">Candidates: Off</string>
+    <string name="game_side_hint">Remote: press Right on the last column for buttons</string>
+    <string name="game_progress">Progress %1$d / %2$d</string>
+    <string name="game_controls_title">Controls</string>
+    <string name="game_controls_move">D-pad to move · OK to enter</string>
+    <string name="game_controls_marks">Menu key adds pencil marks to an empty cell</string>
+    <string name="game_autosave">Returning home saves your progress</string>
+    <string name="status_incorrect">Some numbers are wrong, keep checking</string>
+    <string name="status_cleared">All entries cleared</string>
+
+    <!-- Picker -->
+    <string name="picker_select_number">Choose number</string>
+    <string name="picker_edit_candidates">Edit candidates</string>
+    <string name="picker_preselect">Pencil marks</string>
+    <string name="picker_save_candidates">Save candidates</string>
+    <string name="picker_save_preselect">Save marks</string>
+    <string name="picker_clear">Clear</string>
+    <string name="picker_footer_exclusion">Tap numbers to cross out · Menu key toggles</string>
+    <string name="picker_footer_limit">Up to 4 marks per cell</string>
+    <string name="picker_footer_toggle">Tap numbers to toggle · Menu key toggles</string>
+    <string name="picker_footer_value">Tap or OK to choose · Down to clear</string>
+
+    <!-- Reward -->
+    <string name="reward_done">Solved!</string>
+    <string name="reward_subtitle">%1$s · No. %2$d · Rating %3$s</string>
+    <string name="reward_fallback">Puzzle complete</string>
+    <string name="reward_new_record">New best time</string>
+    <string name="reward_view_scores">View Scores</string>
+    <string name="reward_home">Home</string>
+
+    <!-- Scores -->
+    <string name="scores_note">Top 10 fastest per difficulty</string>
+    <string name="scores_empty">No records yet</string>
+    <string name="scores_empty_hint">Finish a puzzle and it will show up here</string>
+
+    <!-- Difficulty -->
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_medium">Medium</string>
+    <string name="difficulty_hard">Hard</string>
+    <string name="difficulty_expert">Expert</string>
+    <string name="difficulty_easy_hint">Rating &lt; 1.5</string>
+    <string name="difficulty_medium_hint">Rating &lt; 2.5</string>
+    <string name="difficulty_hard_hint">Rating &lt; 5.0</string>
+    <string name="difficulty_expert_hint">Rating ≥ 5.0</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_day">Day mode</string>
+    <string name="theme_night">Night mode</string>
+    <string name="settings_language_title">Choose language</string>
+</resources>

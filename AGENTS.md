@@ -21,10 +21,16 @@
 | `app/src/main/java/com/zcc/sudokutv/model/Puzzle.kt` | `Difficulty`、`Puzzle`、棋盘常量（9×9，3×3 宫） |
 | `app/src/main/java/com/zcc/sudokutv/model/SudokuRules.kt` | 完整盘面校验与冲突格定位 |
 | `app/src/main/java/com/zcc/sudokutv/model/GameProgress.kt` | 单局存档编解码（v2，兼容 v1） |
+| `app/src/main/java/com/zcc/sudokutv/model/AppLanguage.kt` | 可选界面语言（简体/繁体/英文）及其 Locale |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleCodec.kt` | 42 字节题库记录解码 |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleBank.kt` | `AssetManager.openFd` 随机读取题库 |
 | `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩（含完成时间戳，兼容旧版无时间的记录） |
 | `app/src/main/java/com/zcc/sudokutv/data/ProgressRepository.kt` | 每个难度一局未完成存档 + `latest` 指针 |
+| `app/src/main/java/com/zcc/sudokutv/data/SettingsRepository.kt` | 本地设置：界面语言与白天/夜晚主题 |
+| `app/src/main/res/values/strings.xml` | 简体中文文案（默认资源） |
+| `app/src/main/res/values-zh-rTW/strings.xml` | 繁体中文文案 |
+| `app/src/main/res/values-en/strings.xml` | 英文文案 |
+| `app/src/main/res/drawable-nodpi/icon_{set,language,mode_light,mode_dark}.png` | 设置/语言/白天/夜晚图标 |
 | `app/src/main/assets/bank/*.bin` | 固定题库二进制，**随仓库提交**（每难度前 20000 题，各 840,000 字节，共约 3.2 MiB），不再提供生成流程 |
 | `app/src/test/java/com/zcc/sudokutv/` | JVM 测试（规则、编解码、成绩/存档、题库回读） |
 | `app/build.gradle.kts` | `verifyPuzzleBank`（preBuild 检查资产）、`noCompress`、R8 |
@@ -52,6 +58,10 @@
 - **下一题**：右侧按钮或结算页 → `nextPuzzle`（同难度、排除当前题、计时归零、覆盖该难度槽位）。
 - **结算**：`finishGame` → 清除该难度存档 → `ScoreRepository.record` → `Page.REWARD`。
 - **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次，每条显示用时与完成日期时间（旧版无时间戳的记录不显示时间）。
+- **设置（语言 / 主题）**：首页右上角齿轮（`homeFocus == 7`）→ 设置浮层，含「语言」「主题」两项。
+  - 语言：选择 简体中文 / 繁體中文 / English → 用 `AppLanguage.locale` 重建 `Resources` 取本地化文案，
+    立即生效并存入 `SettingsRepository`（默认简体中文）。
+  - 主题：白天/夜晚切换；夜晚模式把棋盘白格改为深色、数字改浅色；默认白天。
 - **退出应用**：首页返回键 → 退出确认框 → `MainActivity.finishAffinity`。
 
 ## 4. 固定约束
@@ -68,6 +78,8 @@
 - 校验时机：只在最后一个空格填满后校验，不做逐格即时判错；题库保证唯一解，因此不需要保存答案。
 - 计时：`SystemClock.elapsedRealtime()`，离开游戏时累计毫秒并暂停，恢复后接续。
 - 存档：**每个难度一个槽位**，只存题号、填写、手工预选、自动候选排除、焦点、累计毫秒；恢复时重新读题面并校验题面格一致。
+- 界面文案统一走 string 资源（`values` 简体 / `values-zh-rTW` 繁体 / `values-en` 英文），绘制代码里不要写死中文。
+- 语言与主题存 `SettingsRepository`（`sudoku_settings`），切换即时生效；主题只影响棋盘配色，不改页面结构。
 - 题库格式：每记录 42 字节 = 81 格 × 4bit + 1 字节评分（评分 × 10）。记录下标 = 题号 − 1；
   题号是单个难度文件内的行号。
 - 题库资产必须 `noCompress`，否则 `AssetManager.openFd` 无法随机定位；读取时一次只读 42 字节。
@@ -90,5 +102,6 @@
 ## 6. 维护规则
 
 - 修改模型、数据格式、遥控器映射或页面流程后，同步更新本文件与 `PLAN.md` 的进度。
+- 新增或修改界面文案时，必须同时更新 `values` / `values-zh-rTW` / `values-en` 三套 `strings.xml`。
 - 题库记录格式若变化，必须同时更新 `PuzzleCodec`、`BankAssetTest`、`README.md` 与 `.bin` 资产。
 - 不要提交 `local.properties`、`captures/` 下的截图。
