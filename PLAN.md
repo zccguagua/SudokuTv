@@ -46,7 +46,7 @@
 |---|---|
 | 题库规模 | 每难度保留源题库前 20000 题（easy/medium/hard/diabolical 各 20000）；`diabolical#12070` 题面与评分 9.2 回读一致，`#20000` 为末条 |
 | 单元测试 | 全部通过（规则、记录解码、存档编解码含 v1/v2、成绩/槽位含完成时间、三语资源解析、题库回读、手柄映射） |
-| Release 构建 | `lintRelease` 与 `assembleRelease` 通过（`versionName 0.6.0` / `versionCode 6`，`minSdk 19`） |
+| Release 构建 | `lintRelease` 与 `assembleRelease` 通过（`versionName 0.7.0` / `versionCode 7`，`minSdk 19`） |
 | 题库打包 | 4 个 `.bin` 共 3,360,000 字节，均以 stored（未压缩）方式打包，满足 `openFd` 随机读 |
 | 界面冒烟 | 模拟器 1920×1080 下首页与做题页像素采样符合设计（卡片选中态、棋盘、完成度条） |
 
