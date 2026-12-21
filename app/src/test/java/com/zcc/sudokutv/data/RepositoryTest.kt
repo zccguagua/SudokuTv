@@ -35,12 +35,49 @@ class RepositoryTest {
     }
 
     @Test
+    fun newScoresKeepPuzzleIdAndRating() {
+        val repository = ScoreRepository(context)
+        repository.record(
+            Difficulty.HARD,
+            120L,
+            completedAtMillis = 5_000L,
+            puzzleId = 12345,
+            ratingTenths = 47,
+        )
+        val entry = repository.entries(Difficulty.HARD).single()
+        assertEquals(120L, entry.seconds)
+        assertEquals(5_000L, entry.completedAtMillis)
+        assertEquals(12345, entry.puzzleId)
+        assertEquals(47, entry.ratingTenths)
+        assertEquals("4.7", entry.rating)
+        assertTrue(entry.hasCompletedAt)
+        assertTrue(entry.hasPuzzleId)
+        assertTrue(entry.hasRating)
+    }
+
+    @Test
     fun legacyScoresWithoutTimestampAreKeptAsUnknown() {
         context.getSharedPreferences("sudoku_scores", Context.MODE_PRIVATE)
-            .edit().putString("EASY", "40,20,30").apply()
+            .edit().putString("EASY", "40,20,30").putString("MEDIUM", "20@1000").apply()
         val entries = ScoreRepository(context).entries(Difficulty.EASY)
         assertEquals(listOf(20L, 30L, 40L), entries.map { it.seconds })
         assertTrue(entries.none { it.hasCompletedAt })
+        assertTrue(entries.none { it.hasPuzzleId })
+        assertTrue(entries.none { it.hasRating })
+        val timestampOnly = ScoreRepository(context).entries(Difficulty.MEDIUM).single()
+        assertTrue(timestampOnly.hasCompletedAt)
+        assertFalse(timestampOnly.hasPuzzleId)
+        assertFalse(timestampOnly.hasRating)
+    }
+
+    @Test
+    fun clearRemovesAllScores() {
+        val repository = ScoreRepository(context)
+        repository.record(Difficulty.EASY, 10L, completedAtMillis = 1_000L, puzzleId = 5, ratingTenths = 12)
+        repository.record(Difficulty.HARD, 20L, completedAtMillis = 2_000L, puzzleId = 6, ratingTenths = 45)
+        repository.clear()
+        assertTrue(repository.entries(Difficulty.EASY).isEmpty())
+        assertTrue(repository.entries(Difficulty.HARD).isEmpty())
     }
 
     @Test

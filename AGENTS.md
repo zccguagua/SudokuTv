@@ -24,7 +24,7 @@
 | `app/src/main/java/com/zcc/sudokutv/model/AppLanguage.kt` | 可选界面语言（简体/繁体/英文）及其 Locale |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleCodec.kt` | 42 字节题库记录解码 |
 | `app/src/main/java/com/zcc/sudokutv/data/PuzzleBank.kt` | `AssetManager.openFd` 随机读取题库 |
-| `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩（含完成时间戳，兼容旧版无时间的记录） |
+| `app/src/main/java/com/zcc/sudokutv/data/ScoreRepository.kt` | 每个难度最快 10 次成绩（含完成时间戳、题号与题目评分，兼容旧版缺字段记录） |
 | `app/src/main/java/com/zcc/sudokutv/data/ProgressRepository.kt` | 每个难度一局未完成存档 + `latest` 指针 |
 | `app/src/main/java/com/zcc/sudokutv/data/SettingsRepository.kt` | 本地设置：界面语言与白天/夜晚主题 |
 | `app/src/main/res/values/strings.xml` | 简体中文文案（默认资源） |
@@ -57,8 +57,9 @@
   正确完成一局播放 `raw/victory_winning`。
 - **下一题**：右侧按钮或结算页 → `nextPuzzle`（同难度、排除当前题、计时归零、覆盖该难度槽位）。
 - **结算**：`finishGame` → 清除该难度存档 → `ScoreRepository.record` → `Page.REWARD`。
-- **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次，每条显示用时与完成日期时间（旧版无时间戳的记录不显示时间）。
-- **设置（语言 / 主题）**：首页右上角齿轮（`homeFocus == 7`）→ 设置浮层，含「语言」「主题」两项。
+- **排行榜**：`Page.SCORES` → 四个难度页签 → 最快 10 次，每条显示用时、题号、评分与完成日期时间（旧版无时间戳/题号/评分的记录不显示对应项）。
+- **设置（语言 / 主题 / 清除记录）**：首页右上角齿轮（`homeFocus == 7`）→ 设置浮层，含「语言」「主题」「清除记录」三项。
+  - 清除记录：二次确认后清空 `sudoku_scores` 中所有难度的最好成绩（不影响未完成存档）。
   - 语言：选择 简体中文 / 繁體中文 / English → 用 `AppLanguage.locale` 重建 `Resources` 取本地化文案，
     立即生效并存入 `SettingsRepository`（默认简体中文）。
   - 主题：白天/夜晚切换；夜晚模式把棋盘白格改为深色、数字改浅色；默认白天。
@@ -78,6 +79,7 @@
 - 校验时机：只在最后一个空格填满后校验，不做逐格即时判错；题库保证唯一解，因此不需要保存答案。
 - 计时：`SystemClock.elapsedRealtime()`，离开游戏时累计毫秒并暂停，恢复后接续。
 - 存档：**每个难度一个槽位**，只存题号、填写、手工预选、自动候选排除、焦点、累计毫秒；恢复时重新读题面并校验题面格一致。
+- 成绩记录：`SharedPreferences` 的 `sudoku_scores`，每条格式 `秒数@完成时刻@题号@评分`（字段向后追加，旧格式缺失项视为未知、界面不显示）。
 - 界面文案统一走 string 资源（`values` 简体 / `values-zh-rTW` 繁体 / `values-en` 英文），绘制代码里不要写死中文。
 - 语言与主题存 `SettingsRepository`（`sudoku_settings`），切换即时生效；主题只影响棋盘配色，不改页面结构。
 - 题库格式：每记录 42 字节 = 81 格 × 4bit + 1 字节评分（评分 × 10）。记录下标 = 题号 − 1；

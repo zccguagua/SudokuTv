@@ -42,8 +42,8 @@ private enum class PickerMode { VALUE, CANDIDATES }
 // 右侧按钮区的焦点：清除填写 / 下一题 / 候选数开关
 private enum class SideFocus { NONE, CLEAR_ALL, NEXT, CANDIDATES }
 
-// 设置浮层：未打开 / 设置菜单 / 语言选择
-private enum class SettingsLayer { NONE, MENU, LANGUAGE }
+// 设置浮层：未打开 / 设置菜单 / 语言选择 / 清除记录确认
+private enum class SettingsLayer { NONE, MENU, LANGUAGE, CONFIRM_CLEAR }
 
 // 数字 / 候选数选择面板的布局尺寸（两种模式复用同一套 3×3 网格）
 private data class PickerLayout(
@@ -101,9 +101,10 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private var exitOpen = false
     private var exitSelected = false
 
-    // 设置浮层状态（settingsFocus：菜单 0=语言 1=主题；语言页 0..2）
+    // 设置浮层状态（settingsFocus：菜单 0=语言 1=主题 2=清除记录；语言页 0..2）
     private var settingsLayer = SettingsLayer.NONE
     private var settingsFocus = 0
+    private var clearScoresSelected = false
 
     // 关卡选择页状态（levelFocus：0..3=难度页签，4..15=数字键盘，16=返回，17=随机一题）
     private var levelDifficulty = Difficulty.EASY
@@ -457,7 +458,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     private val settingsPanelRect: RectF get() = RectF(560f, 250f, 1360f, 830f)
 
     private fun settingsRowRect(index: Int): RectF =
-        RectF(600f, 420f + index * 160f, 1320f, 420f + index * 160f + 140f)
+        RectF(600f, 400f + index * 140f, 1320f, 400f + index * 140f + 120f)
 
     private fun languageRowRect(index: Int): RectF =
         RectF(600f, 400f + index * 130f, 1320f, 400f + index * 130f + 110f)
@@ -481,7 +482,21 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     }
 
     private fun handleSettingsKey(keyCode: Int): Boolean {
-        val count = if (settingsLayer == SettingsLayer.MENU) 2 else AppLanguage.entries.size
+        if (settingsLayer == SettingsLayer.CONFIRM_CLEAR) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> clearScoresSelected = false
+                KeyEvent.KEYCODE_DPAD_RIGHT -> clearScoresSelected = true
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (clearScoresSelected) scores.clear()
+                    settingsLayer = SettingsLayer.MENU
+                }
+
+                KeyEvent.KEYCODE_BACK -> settingsLayer = SettingsLayer.MENU
+                else -> return true
+            }
+            return true
+        }
+        val count = if (settingsLayer == SettingsLayer.MENU) 3 else AppLanguage.entries.size
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> settingsFocus = (settingsFocus - 1).coerceAtLeast(0)
             KeyEvent.KEYCODE_DPAD_DOWN -> settingsFocus = (settingsFocus + 1).coerceAtMost(count - 1)
@@ -501,21 +516,45 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
     }
 
     private fun activateSettings() {
-        if (settingsLayer == SettingsLayer.MENU) {
-            if (settingsFocus == 0) {
-                settingsLayer = SettingsLayer.LANGUAGE
-                settingsFocus = appLanguage.ordinal
-            } else {
-                toggleTheme()
+        when (settingsLayer) {
+            SettingsLayer.MENU -> when (settingsFocus) {
+                0 -> {
+                    settingsLayer = SettingsLayer.LANGUAGE
+                    settingsFocus = appLanguage.ordinal
+                }
+
+                1 -> toggleTheme()
+                else -> {
+                    clearScoresSelected = false
+                    settingsLayer = SettingsLayer.CONFIRM_CLEAR
+                }
             }
-        } else {
-            selectLanguage(AppLanguage.entries[settingsFocus])
-            settingsLayer = SettingsLayer.MENU
-            settingsFocus = 0
+
+            SettingsLayer.LANGUAGE -> {
+                selectLanguage(AppLanguage.entries[settingsFocus])
+                settingsLayer = SettingsLayer.MENU
+                settingsFocus = 0
+            }
+
+            else -> Unit
         }
     }
 
     private fun handleSettingsTap(x: Float, y: Float): Boolean {
+        if (settingsLayer == SettingsLayer.CONFIRM_CLEAR) {
+            when {
+                contains(x, y, 485f, 588f, 904f, 710f) -> {
+                    clearScoresSelected = false
+                    settingsLayer = SettingsLayer.MENU
+                }
+
+                contains(x, y, 936f, 588f, 1435f, 710f) -> {
+                    scores.clear()
+                    settingsLayer = SettingsLayer.MENU
+                }
+            }
+            return true
+        }
         if (!settingsPanelRect.contains(x, y)) {
             if (settingsLayer == SettingsLayer.LANGUAGE) {
                 settingsLayer = SettingsLayer.MENU
@@ -526,7 +565,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
             return true
         }
         if (settingsLayer == SettingsLayer.MENU) {
-            repeat(2) { index ->
+            repeat(3) { index ->
                 if (settingsRowRect(index).contains(x, y)) {
                     settingsFocus = index
                     activateSettings()
@@ -939,7 +978,12 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         startedAt = -1L
         sounds.playVictory()
         progress.clear(current.difficulty)
-        newRecord = scores.record(current.difficulty, elapsedSeconds)
+        newRecord = scores.record(
+            current.difficulty,
+            elapsedSeconds,
+            puzzleId = current.id,
+            ratingTenths = current.ratingTenths,
+        )
         rewardFocus = 1
         page = Page.REWARD
     }
@@ -1323,19 +1367,21 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         val panelRect = settingsPanelRect
         rounded(canvas, panelRect.left, panelRect.top, panelRect.right, panelRect.bottom, 30f, panel)
         strokeRound(canvas, panelRect.left, panelRect.top, panelRect.right, panelRect.bottom, 30f, panelLight, 4f)
-        if (settingsLayer == SettingsLayer.MENU) {
+        if (settingsLayer == SettingsLayer.LANGUAGE) {
+            textCenter(canvas, s(R.string.settings_language_title), 960f, 335f, 48f, cream, true)
+            AppLanguage.entries.forEachIndexed { index, language ->
+                drawLanguageRow(canvas, index, language)
+            }
+        } else {
             textCenter(canvas, s(R.string.settings_title), 960f, 335f, 48f, cream, true)
             drawSettingsRow(canvas, 0, iconLanguage, s(R.string.settings_language), appLanguage.displayName)
             drawSettingsRow(
                 canvas, 1, if (isNight) iconModeDark else iconModeLight, s(R.string.settings_theme),
                 s(if (isNight) R.string.theme_night else R.string.theme_day),
             )
-        } else {
-            textCenter(canvas, s(R.string.settings_language_title), 960f, 335f, 48f, cream, true)
-            AppLanguage.entries.forEachIndexed { index, language ->
-                drawLanguageRow(canvas, index, language)
-            }
+            drawSettingsRow(canvas, 2, null, s(R.string.settings_clear_scores), "")
         }
+        if (settingsLayer == SettingsLayer.CONFIRM_CLEAR) drawClearScoresDialog(canvas)
     }
 
     private fun drawSettingsRow(canvas: Canvas, index: Int, icon: Drawable?, label: String, value: String) {
@@ -1343,11 +1389,13 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         val focused = settingsFocus == index
         rounded(canvas, rect.left, rect.top, rect.right, rect.bottom, 20f, if (focused) mint else panelLight)
         if (focused) strokeRound(canvas, rect.left, rect.top, rect.right, rect.bottom, 20f, cream, 5f)
-        drawIcon(canvas, icon, rect.left + 26f, rect.top + 26f, rect.left + 114f, rect.top + 114f)
+        if (icon != null) {
+            drawIcon(canvas, icon, rect.left + 26f, rect.top + 16f, rect.left + 114f, rect.top + 104f)
+        }
         text(
             canvas,
             label,
-            rect.left + 140f,
+            if (icon != null) rect.left + 140f else rect.left + 40f,
             (rect.top + rect.bottom) / 2f + 14f,
             38f,
             if (focused) ink else cream,
@@ -1393,6 +1441,20 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         textCenter(canvas, s(R.string.exit_message), 960f, 510f, 30f, muted)
         actionButton(canvas, 485f, 588f, 904f, 710f, s(R.string.cancel), !exitSelected, !exitSelected)
         actionButton(canvas, 936f, 588f, 1435f, 710f, s(R.string.exit_app), exitSelected, exitSelected)
+    }
+
+    // 清除记录确认框（清空所有难度的最好成绩）
+    private fun drawClearScoresDialog(canvas: Canvas) {
+        paint.color = Color.argb(215, 8, 19, 29)
+        canvas.drawRect(0f, 0f, 1920f, 1080f, paint)
+        rounded(canvas, 390f, 300f, 1530f, 782f, 32f, panel)
+        strokeRound(canvas, 390f, 300f, 1530f, 782f, 32f, panelLight, 4f)
+        textCenter(canvas, s(R.string.clear_scores_title), 960f, 430f, 52f, cream, true)
+        textCenter(canvas, s(R.string.clear_scores_message), 960f, 510f, 30f, muted)
+        actionButton(canvas, 485f, 588f, 904f, 710f, s(R.string.cancel), !clearScoresSelected, !clearScoresSelected)
+        actionButton(
+            canvas, 936f, 588f, 1435f, 710f, s(R.string.clear_confirm), clearScoresSelected, clearScoresSelected
+        )
     }
 
     // 清除填写确认框
@@ -1785,7 +1847,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         actionButton(canvas, 1240f, 680f, 1540f, 800f, s(R.string.reward_home), rewardFocus == 2, false)
     }
 
-    // 这里是最好成绩列表：四个难度页签 + 每条成绩的用时与完成时间
+    // 这里是最好成绩列表：四个难度页签 + 每条成绩的用时、题号、评分与完成时间
     private fun drawScores(canvas: Canvas) {
         text(canvas, s(R.string.best_scores), 64f, 110f, 54f, cream, true)
         text(canvas, s(R.string.scores_note), 64f, 150f, 25f, muted)
@@ -1798,7 +1860,7 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
         }
         actionButton(canvas, 1635f, 65f, 1855f, 130f, s(R.string.back), scoreFocus == 4, true)
 
-        // 这里是最好成绩列表：每条显示名次、用时与完成时间
+        // 这里是最好成绩列表：每条显示名次、用时、题号、评分与完成时间
         val values = scores.entries(scoreDifficulty)
         if (values.isEmpty()) {
             textCenter(canvas, s(R.string.scores_empty), 960f, 540f, 42f, cream, true)
@@ -1815,6 +1877,18 @@ class SudokuGameView(context: Context, private val exitApp: () -> Unit) : View(c
                     if (index < 3) gold else muted, true
                 )
                 text(canvas, formatTime(entry.seconds), x + 140f, y + 62f, 36f, cream, true)
+                if (entry.hasPuzzleId) {
+                    text(
+                        canvas, s(R.string.scores_puzzle_id, entry.puzzleId),
+                        x + 330f, y + 42f, 22f, cream
+                    )
+                }
+                if (entry.hasRating) {
+                    text(
+                        canvas, s(R.string.scores_rating, entry.rating),
+                        x + 330f, y + 70f, 20f, muted
+                    )
+                }
                 if (entry.hasCompletedAt) {
                     text(
                         canvas, scoreDateFormat.format(Date(entry.completedAtMillis)),

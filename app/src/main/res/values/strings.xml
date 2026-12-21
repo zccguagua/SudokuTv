@@ -73,6 +73,8 @@
 
     <!-- 成绩榜 -->
     <string name="scores_note">每个难度保留最快的 10 次</string>
+    <string name="scores_puzzle_id">第 %1$d 题</string>
+    <string name="scores_rating">评分 %1$s</string>
     <string name="scores_empty">还没有通关记录</string>
     <string name="scores_empty_hint">完成一局后，成绩会出现在这里</string>
 
@@ -90,6 +92,9 @@
     <string name="settings_title">设置</string>
     <string name="settings_language">语言</string>
     <string name="settings_theme">主题</string>
+    <string name="settings_clear_scores">清除记录</string>
+    <string name="clear_scores_title">清除记录？</string>
+    <string name="clear_scores_message">将清除所有难度的最好成绩记录，且无法恢复。</string>
     <string name="theme_day">白天模式</string>
     <string name="theme_night">夜晚模式</string>
     <string name="settings_language_title">选择语言</string>
